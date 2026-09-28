@@ -1,0 +1,25 @@
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_templates_suffix: ""
+_tasks:
+  - command: uv lock
+    when: "{{ _copier_operation in ['copy', 'update'] }}"
+
+project_name:
+  type: str
+  help: Human-readable project name
+  default: Example Service
+
+package_name:
+  type: str
+  help: Importable Python package name
+  default: "{{ project_name | lower | replace('-', '_') | replace(' ', '_') }}"
+  validator: >-
+    {% if not (package_name | regex_search('^[a-z][a-z0-9_]*$')) %}
+    Use a lowercase Python identifier (for example, example_service).
+    {% endif %}
+
+project_description:
+  type: str
+  help: One-line project description
+  default: Framework-agnostic async Python service

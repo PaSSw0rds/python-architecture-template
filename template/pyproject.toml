@@ -1,0 +1,86 @@
+[project]
+name = "{{ project_name | lower | replace('_', '-') | replace(' ', '-') }}"
+version = "0.1.0"
+description = "{{ project_description }}"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "import-linter>=2.1,<3",
+  "pyright>=1.1.400,<2",
+  "pytest>=8.3,<9",
+  "pytest-asyncio>=0.25,<2",
+  "ruff>=0.11,<1",
+]
+
+[tool.uv]
+package = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{ package_name }}"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "ASYNC", "B", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+asyncio_mode = "strict"
+testpaths = ["tests"]
+
+[tool.importlinter]
+root_package = "{{ package_name }}"
+
+[[tool.importlinter.contracts]]
+name = "All top-level modules are declared architecture layers"
+type = "layers"
+containers = ["{{ package_name }}"]
+layers = [
+  "bootstrap",
+  "presentation | infrastructure",
+  "application",
+  "domain",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Presentation depends only on Application"
+type = "forbidden"
+source_modules = ["{{ package_name }}.presentation"]
+forbidden_modules = ["{{ package_name }}.domain", "{{ package_name }}.infrastructure"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Infrastructure does not depend on outer layers"
+type = "forbidden"
+source_modules = ["{{ package_name }}.infrastructure"]
+forbidden_modules = ["{{ package_name }}.presentation", "{{ package_name }}.bootstrap"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Application depends only on Domain"
+type = "forbidden"
+source_modules = ["{{ package_name }}.application"]
+forbidden_modules = ["{{ package_name }}.presentation", "{{ package_name }}.infrastructure", "{{ package_name }}.bootstrap"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Domain is independent"
+type = "forbidden"
+source_modules = ["{{ package_name }}.domain"]
+forbidden_modules = ["{{ package_name }}.application", "{{ package_name }}.presentation", "{{ package_name }}.infrastructure", "{{ package_name }}.bootstrap"]
+allow_indirect_imports = true

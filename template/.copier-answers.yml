@@ -1,0 +1,3 @@
+# This file records the template source and answers used by Copier.
+# Keep it under version control so `copier update` can reconstruct the previous version.
+{{ _copier_answers | to_nice_yaml -}}
