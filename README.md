@@ -33,6 +33,10 @@ See [the architecture](docs/architecture.md), [maintainer guide](docs/guide-for-
 
 ## Template verification
 
+The maintenance environment resolves its development dependencies from the public
+Python package index when it runs. The repository does not commit a root `uv.lock`.
+Generated projects still receive their own lock file from Copier's trusted `uv lock` task.
+
 ```bash
 task setup
 task check

@@ -1,7 +1,7 @@
 [project]
-name = "{{ project_name | lower | replace('_', '-') | replace(' ', '-') }}"
+name = {{ package_name | replace('_', '-') | tojson }}
 version = "0.1.0"
-description = "{{ project_description }}"
+description = {{ project_description | tojson }}
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []

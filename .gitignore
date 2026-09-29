@@ -24,6 +24,7 @@ venv/
 env/
 ENV/
 .python-version.local
+uv.lock
 
 # ============================================================
 # Build & Distribution

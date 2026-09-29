@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -242,6 +243,41 @@ def test_default_project_generates_and_shows_after_copy_message(tmp_path: Path) 
     assert "task check" in output
     assert "AGENTS.md and docs/architecture.md" in output
     assert "CreateTask use case" in output
+
+
+def test_project_metadata_renders_toml_special_characters(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "special-character-project"
+    make_template_repository(template)
+    assert COPIER is not None
+
+    project_name = 'Fleet "Planner" \\ Control'
+    project_description = 'Plans "priority" routes with C:\\fleet\\data and emoji ✈'
+    run(
+        COPIER,
+        "copy",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        "v1.0.0",
+        "-d",
+        f"project_name={project_name}",
+        "-d",
+        "package_name=fleet_core",
+        "-d",
+        f"project_description={project_description}",
+        str(template),
+        str(project),
+        cwd=tmp_path,
+    )
+
+    with (project / "pyproject.toml").open("rb") as pyproject_file:
+        metadata = tomllib.load(pyproject_file)["project"]
+
+    assert metadata["name"] == "fleet-core"
+    assert metadata["description"] == project_description
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith(f"# {project_name}\n\n{project_description}\n")
 
 
 @pytest.mark.parametrize(
