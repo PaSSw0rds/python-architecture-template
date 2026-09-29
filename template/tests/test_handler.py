@@ -8,12 +8,25 @@ import pytest
 
 from {{ package_name }}.modules.task.application.create_task import CreateTaskService
 from {{ package_name }}.modules.task.domain.models import Task
+{%- if persistence == 'sqlalchemy' %}
+from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
+    SqlAlchemyTaskRepository,
+)
+{%- else %}
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
+{%- endif %}
 from {{ package_name }}.modules.task.presentation.handlers import (
     CreateTaskHandler,
     current_request_id,
 )
 from {{ package_name }}.modules.task.presentation.schemas import CreateTaskResponse
+{%- if persistence == 'sqlalchemy' %}
+
+type TaskStore = SqlAlchemyTaskRepository
+{%- else %}
+
+type TaskStore = InMemoryTaskRepository
+{%- endif %}
 
 
 class FixedClock:
@@ -38,15 +51,22 @@ class ExplodingRepository:
 
 
 def handler_for(
-    repository: InMemoryTaskRepository | BlockingRepository | ExplodingRepository,
+    repository: TaskStore | BlockingRepository | ExplodingRepository,
 ) -> CreateTaskHandler:
     service = CreateTaskService(repository, FixedClock())
     return CreateTaskHandler(service)
+{%- if persistence != 'sqlalchemy' %}
+
+
+@pytest.fixture
+def repository() -> TaskStore:
+    return InMemoryTaskRepository()
+{%- endif %}
 
 
 @pytest.mark.asyncio
-async def test_handler_maps_created_and_conflict_responses() -> None:
-    handler = handler_for(InMemoryTaskRepository())
+async def test_handler_maps_created_and_conflict_responses(repository: TaskStore) -> None:
+    handler = handler_for(repository)
     payload = {"workspace_id": "workspace-1", "title": "Review design"}
 
     created = await handler.handle(payload, "request-1")
@@ -60,8 +80,8 @@ async def test_handler_maps_created_and_conflict_responses() -> None:
 
 
 @pytest.mark.asyncio
-async def test_handler_maps_invalid_title_to_response() -> None:
-    handler = handler_for(InMemoryTaskRepository())
+async def test_handler_maps_invalid_title_to_response(repository: TaskStore) -> None:
+    handler = handler_for(repository)
 
     invalid = await handler.handle(
         {"workspace_id": "workspace-1", "title": "   "},
@@ -77,8 +97,8 @@ async def test_handler_maps_invalid_title_to_response() -> None:
 
 
 @pytest.mark.asyncio
-async def test_created_response_serializes_to_json_types() -> None:
-    handler = handler_for(InMemoryTaskRepository())
+async def test_created_response_serializes_to_json_types(repository: TaskStore) -> None:
+    handler = handler_for(repository)
 
     created = await handler.handle(
         {"workspace_id": "workspace-1", "title": "  Review   design "}, "request-json"
@@ -103,9 +123,8 @@ async def test_created_response_serializes_to_json_types() -> None:
     ],
 )
 async def test_invalid_payload_maps_to_invalid_response(
-    payload: dict[str, object], expected_detail: str
+    repository: TaskStore, payload: dict[str, object], expected_detail: str
 ) -> None:
-    repository = InMemoryTaskRepository()
     handler = handler_for(repository)
 
     response = await handler.handle(payload, "request-invalid-payload")
@@ -118,8 +137,10 @@ async def test_invalid_payload_maps_to_invalid_response(
 
 
 @pytest.mark.asyncio
-async def test_handler_logs_outcome_with_request_id(caplog: pytest.LogCaptureFixture) -> None:
-    handler = handler_for(InMemoryTaskRepository())
+async def test_handler_logs_outcome_with_request_id(
+    repository: TaskStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    handler = handler_for(repository)
 
     with caplog.at_level(logging.INFO, logger="{{ package_name }}.modules.task"):
         await handler.handle({"workspace_id": "workspace-1", "title": "Title"}, "request-log")

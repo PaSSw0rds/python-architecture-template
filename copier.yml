@@ -68,7 +68,8 @@ persistence:
   type: str
   help: >-
     Task persistence stack. "none" keeps the in-memory adapter only;
-    "sqlalchemy" adds an async SQLAlchemy 2.x repository with aiosqlite
+    "sqlalchemy" uses an async SQLAlchemy 2.x repository with aiosqlite
+    and omits the in-memory adapter
   choices:
     - none
     - sqlalchemy

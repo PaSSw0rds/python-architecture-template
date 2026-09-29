@@ -37,12 +37,12 @@ task check
 
 ## Configuration
 
-Settings load from `{{ package_name | upper }}_*` environment variables and an optional `.env` file. Copy `.env.example` to `.env` for local development; never commit `.env`. Global settings are flat (`{{ package_name | upper }}_ENVIRONMENT`), module settings are nested (`{{ package_name | upper }}_TASK__LOG_LEVEL`).
+Settings load from `{{ package_name | upper }}_*` environment variables and an optional `.env` file. Copy `.env.example` to `.env` for local development; never commit `.env`. Global settings are flat (`{{ package_name | upper }}_ENVIRONMENT`), module settings are nested (`{{ package_name | upper }}_TASK__LOG_LEVEL`). Bootstrap resolves every module-over-global precedence rule explicitly.
 {%- if persistence == 'sqlalchemy' %}
 
 ## Persistence
 
-This project uses SQLAlchemy 2.x with `AsyncSession`; the default database URL uses aiosqlite. Open the application with `async with open_application() as application:` so the engine is disposed on exit. Set `{{ package_name | upper }}_DATABASE__URL` to change databases (install the matching async driver). Production schema migrations are not included; manage them with Alembic. See `docs/architecture.md`.
+This project uses SQLAlchemy 2.x with `AsyncSession` and does not include an in-memory repository. The default database URL uses aiosqlite, including for tests. Open the application with `async with open_application() as application:` so the engine is disposed on exit. Set `{{ package_name | upper }}_DATABASE__URL` for the application-wide connection and optionally set `{{ package_name | upper }}_TASK__DATABASE_URL` when Task persistence needs a different database; the Task value replaces only that URL. Echo, pool, and schema-creation settings stay on the global database configuration. Install the matching async driver when changing dialects. Production schema migrations are not included; manage them with Alembic. See `docs/architecture.md`.
 {%- endif %}
 
 A business module creates only the layers it actually needs. See `docs/architecture.md` and `AGENTS.md` before adding behavior or shared code.

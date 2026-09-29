@@ -18,7 +18,7 @@ task check
 
 | Question | Values | Default | Effect |
 |---|---|---|---|
-| `persistence` | `none`, `sqlalchemy` | `none` | `sqlalchemy` adds an async SQLAlchemy 2.x Task repository, aiosqlite, database settings, and an engine owned by Bootstrap |
+| `persistence` | `none`, `sqlalchemy` | `none` | `sqlalchemy` replaces the in-memory adapter with an async SQLAlchemy 2.x Task repository, aiosqlite, global database settings with an optional Task URL override, and an engine owned by Bootstrap |
 
 Every project includes typed settings (Pydantic v2 and pydantic-settings) and Pydantic request/response schemas. Pass `-d persistence=sqlalchemy` to `copier copy` or `copier update` to select the SQLAlchemy stack. Schema migrations (Alembic) are not included; see [ADR 0004](docs/adr/0004-settings-and-optional-persistence.md).
 
@@ -35,12 +35,14 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 1.1.0. After CI succeeds on `main`, the release workflow
-creates the matching immutable `v1.1.0` tag if it does not already exist. `v1.0.0`
+Current template version: 1.2.0. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.2.0` tag if it does not already exist. `v1.0.0`
 is the first supported release baseline; pre-release `v0.x` history is not an
-update source. Projects generated from `v1.0.x` update to v1.1.0 without a migration:
-the new `persistence` answer defaults to `none`. `vNEXT` means the next reviewed
-tag, not a branch tip.
+update source. Projects generated from `v1.0.x` update without a migration: the
+`persistence` answer defaults to `none`. Projects generated from `v1.1.0` keep
+their recorded answer; SQLAlchemy projects lose the in-memory adapter and gain the
+optional Task database URL override. `vNEXT` means the next reviewed tag, not a
+branch tip.
 
 See [the architecture](docs/architecture.md), [maintainer guide](docs/guide-for-maintainers.md), [Copier guide](docs/copier-guide.md), and [AGENTS.md](AGENTS.md). Template-maintenance rules live in the root `AGENTS.md`. Generated projects receive their own business-development `AGENTS.md`.
 
@@ -55,7 +57,11 @@ task setup
 task check
 ```
 
-The integration suite renders projects with non-default names and both `persistence` choices, runs all generated-project checks, proves invalid imports and undeclared top-level modules fail, and exercises Git-backed Copier upgrades, including real updates from the `v1.0.0` and `v1.0.1` tags. The checkout must include those tags.
+The daily integration suite validates Copier configuration and rendered structure,
+runs the complete generated-project check once for each `persistence` choice,
+proves representative architecture violations fail, and exercises one Git-backed
+base-to-next update. Release-specific compatibility checks are designed for the
+actual source and target releases instead of accumulating in the daily suite.
 
 Run `task --list` to see the public maintenance commands and their descriptions.
 Go Task is a development prerequisite; it is not a generated-project runtime dependency.

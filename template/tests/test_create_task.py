@@ -13,7 +13,17 @@ from {{ package_name }}.modules.task.application.errors import (
 )
 from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
 from {{ package_name }}.modules.task.domain.models import Task
+{%- if persistence == 'sqlalchemy' %}
+from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
+    SqlAlchemyTaskRepository,
+)
+
+type TaskStore = SqlAlchemyTaskRepository
+{%- else %}
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
+
+type TaskStore = InMemoryTaskRepository
+{%- endif %}
 
 
 class FixedClock:
@@ -27,13 +37,19 @@ class FailingRepository:
         raise RuntimeError("storage unavailable")
 
 
-def make_service(repository: InMemoryTaskRepository | FailingRepository) -> CreateTaskService:
+def make_service(repository: TaskStore | FailingRepository) -> CreateTaskService:
     return CreateTaskService(repository, FixedClock())
+{%- if persistence != 'sqlalchemy' %}
+
+
+@pytest.fixture
+def repository() -> TaskStore:
+    return InMemoryTaskRepository()
+{%- endif %}
 
 
 @pytest.mark.asyncio
-async def test_create_task_returns_application_dto() -> None:
-    repository = InMemoryTaskRepository()
+async def test_create_task_returns_application_dto(repository: TaskStore) -> None:
     result = await make_service(repository).execute(
         CreateTaskCommand("workspace-1", "Review design")
     )
@@ -44,9 +60,7 @@ async def test_create_task_returns_application_dto() -> None:
 
 
 @pytest.mark.asyncio
-async def test_invalid_title_is_rejected_before_storage() -> None:
-    repository = InMemoryTaskRepository()
-
+async def test_invalid_title_is_rejected_before_storage(repository: TaskStore) -> None:
     with pytest.raises(InvalidTaskTitleError, match="must not be empty"):
         await make_service(repository).execute(CreateTaskCommand("workspace-1", "   "))
 
@@ -54,8 +68,7 @@ async def test_invalid_title_is_rejected_before_storage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_same_title_is_allowed_in_another_workspace() -> None:
-    repository = InMemoryTaskRepository()
+async def test_same_title_is_allowed_in_another_workspace(repository: TaskStore) -> None:
     service = make_service(repository)
     await service.execute(CreateTaskCommand("workspace-1", "Review design"))
 
@@ -66,8 +79,7 @@ async def test_same_title_is_allowed_in_another_workspace() -> None:
 
 
 @pytest.mark.asyncio
-async def test_atomic_create_reports_conflict() -> None:
-    repository = InMemoryTaskRepository()
+async def test_atomic_create_reports_conflict(repository: TaskStore) -> None:
     service = make_service(repository)
     await service.execute(CreateTaskCommand("workspace-1", "Review design"))
 
@@ -76,8 +88,7 @@ async def test_atomic_create_reports_conflict() -> None:
 
 
 @pytest.mark.asyncio
-async def test_concurrent_create_has_exactly_one_winner() -> None:
-    repository = InMemoryTaskRepository()
+async def test_concurrent_create_has_exactly_one_winner(repository: TaskStore) -> None:
     service = make_service(repository)
 
     async def attempt() -> bool:
@@ -100,8 +111,7 @@ async def test_unexpected_repository_failure_propagates() -> None:
 
 
 @pytest.mark.asyncio
-async def test_repository_port_exception_is_specific() -> None:
-    repository = InMemoryTaskRepository()
+async def test_repository_port_exception_is_specific(repository: TaskStore) -> None:
     task_service = make_service(repository)
     await task_service.execute(CreateTaskCommand("workspace-1", "Title"))
 

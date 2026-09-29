@@ -15,7 +15,7 @@ task setup
 task check
 ```
 
-Add `-d persistence=sqlalchemy` to generate the optional SQLAlchemy persistence stack; the default `none` keeps the in-memory adapter only.
+Add `-d persistence=sqlalchemy` to generate the SQLAlchemy persistence stack. That choice omits the in-memory adapter and tests the repository against SQLite. The default `none` keeps the in-memory adapter only.
 
 Replace the URL and tag with the reviewed canonical source and release. Copier records them as `_src_path` and `_commit` in `.copier-answers.yml`; keep that file under version control so future updates resolve the original template instead of the business repository. `--trust` authorizes template-defined unsafe features such as tasks; here it permits the post-generation `uv lock` command, so use it only after reviewing the pinned template version.
 
@@ -58,14 +58,14 @@ Do not start in Shared. First identify why the component has no natural business
 ## Publish a new template version
 
 Run `task check` and inspect freshly generated projects for every option value.
-For releases after `v1.0.0`, exercise an upgrade from the previous immutable tags
-in a disposable Git repository; the integration suite does this for `v1.0.0` and
-`v1.0.1` with both `persistence` choices. Update the version in the root
-`pyproject.toml` and keep the documentation and integration-test release constants
-consistent. After the reviewed commit reaches `main` and CI succeeds, the release
-workflow creates the matching immutable stable tag without rerunning the test
-suite. It never moves an existing release tag. Test upgrades only in disposable
-Git repositories. Pre-release `v0.x` history is not a supported update source.
+The daily suite keeps a version-independent base-to-next update scenario. Before
+publishing, add or run a release-specific compatibility check from the applicable
+immutable release to the candidate version in a disposable Git repository; choose
+its cases from that release's compatibility promise rather than accumulating every
+historical pair in the daily suite. Update the version in the root `pyproject.toml`
+and keep the documentation consistent. After the reviewed commit reaches `main`
+and CI succeeds, the release workflow creates the matching immutable stable tag
+without rerunning the test suite. It never moves an existing release tag.
 
 See `docs/copier-guide.md` for Copier-native configuration decisions, validation,
 provenance, trusted execution, and update compatibility.

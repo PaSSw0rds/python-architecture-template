@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from {{ package_name }}.bootstrap import AppSettings, task_log_level
+from {{ package_name }}.bootstrap import AppSettings, {% if persistence == 'sqlalchemy' %}task_database_url, {% endif %}task_log_level
 from {{ package_name }}.modules.task.config import TaskConfig
 
 PREFIX = "{{ package_name | upper }}_"
@@ -108,6 +108,21 @@ def test_database_url_is_secret() -> None:
     assert settings.database.url.get_secret_value() == DATABASE_URL
     assert "s3cret" not in repr(settings)
     assert "s3cret" not in str(settings.model_dump())
+
+
+def test_task_database_url_overrides_global_only_when_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    override = "postgresql+asyncpg://task:override@db.example.invalid/task"
+    inherited = load()
+    monkeypatch.setenv(f"{PREFIX}TASK__DATABASE_URL", override)
+    overridden = load()
+
+    assert task_database_url(inherited).get_secret_value() == DATABASE_URL
+    assert task_database_url(overridden).get_secret_value() == override
+    assert overridden.database.url.get_secret_value() == DATABASE_URL
+    assert "override" not in repr(overridden)
+    assert "override" not in str(overridden.model_dump())
 
 
 def test_schema_creation_is_rejected_in_production(monkeypatch: pytest.MonkeyPatch) -> None:

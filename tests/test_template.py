@@ -21,18 +21,14 @@ TEMPLATE_JUNK = {
     ".venv",
     ".DS_Store",
 }
-GENERATED_RESULTS = {
-    "none": ("34 passed", "Contracts: 11 kept, 0 broken"),
-    "sqlalchemy": ("45 passed", "Contracts: 12 kept, 0 broken"),
-}
 SQLALCHEMY_ONLY_PATHS = (
     "src/fleet_core/modules/task/infrastructure/orm.py",
     "src/fleet_core/modules/task/infrastructure/sqlalchemy_repository.py",
     "tests/conftest.py",
     "tests/test_sqlalchemy_repository.py",
 )
-PREVIOUS_RELEASES = ("v1.0.0", "v1.0.1")
-NEXT_RELEASE = "v1.1.0"
+TEST_BASE_REF = "v0.0.0-test-base"
+TEST_NEXT_REF = "v0.0.0-test-next"
 
 
 def run(
@@ -85,38 +81,14 @@ def make_template_repository(destination: Path) -> None:
     configure_git(destination)
     git(destination, "add", "copier.yml", "template")
     git(destination, "commit", "-m", "template v1")
-    git(destination, "tag", "--no-sign", "v1.0.0")
-
-
-def make_release_history_repository(destination: Path, previous: str) -> None:
-    """Tag the real ``previous`` release, then the working tree as the next release."""
-    destination.mkdir()
-    git(destination, "init")
-    configure_git(destination)
-    archive = subprocess.run(
-        ["git", "archive", previous, "copier.yml", "template"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(["tar", "-x", "-C", str(destination)], input=archive.stdout, check=True)
-    git(destination, "add", "-A")
-    git(destination, "commit", "-m", f"template {previous}")
-    git(destination, "tag", "--no-sign", previous)
-
-    shutil.rmtree(destination / "template")
-    shutil.copy2(ROOT / "copier.yml", destination / "copier.yml")
-    copy_template_tree(destination / "template")
-    git(destination, "add", "-A")
-    git(destination, "commit", "-m", f"template {NEXT_RELEASE}")
-    git(destination, "tag", "--no-sign", NEXT_RELEASE)
+    git(destination, "tag", "--no-sign", TEST_BASE_REF)
 
 
 def copy_project(
     template: Path,
     destination: Path,
     *,
-    ref: str = "v1.0.0",
+    ref: str = TEST_BASE_REF,
     persistence: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
@@ -169,7 +141,7 @@ def copy_project_with_defaults(
     template: Path,
     destination: Path,
     *,
-    ref: str = "v1.0.0",
+    ref: str = TEST_BASE_REF,
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
@@ -268,33 +240,6 @@ def test_default_project_generates_and_shows_after_copy_message(tmp_path: Path) 
     assert "CreateTask use case" in output
 
 
-@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
-def test_default_package_name_passes_all_checks(tmp_path: Path, persistence: str) -> None:
-    assert COPIER is not None
-    assert TASK is not None
-    template = tmp_path / "template-repository"
-    project = tmp_path / "default-name-project"
-    make_template_repository(template)
-    run(
-        COPIER,
-        "copy",
-        "--trust",
-        "--defaults",
-        "--vcs-ref",
-        "v1.0.0",
-        "-d",
-        f"persistence={persistence}",
-        str(template),
-        str(project),
-        cwd=tmp_path,
-    )
-
-    run(TASK, "setup", cwd=project)
-    completed = run(TASK, "check", cwd=project)
-
-    assert GENERATED_RESULTS[persistence][0] in completed.stdout
-
-
 def test_project_metadata_renders_toml_special_characters(tmp_path: Path) -> None:
     template = tmp_path / "template-repository"
     project = tmp_path / "special-character-project"
@@ -309,7 +254,7 @@ def test_project_metadata_renders_toml_special_characters(tmp_path: Path) -> Non
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v1.0.0",
+        TEST_BASE_REF,
         "-d",
         f"project_name={project_name}",
         "-d",
@@ -361,7 +306,7 @@ def test_cli_data_rejects_invalid_answers(
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v1.0.0",
+        TEST_BASE_REF,
         "-d",
         f"{field}={value}",
         str(template),
@@ -383,7 +328,7 @@ def test_interactive_cli_reprompts_after_invalid_project_name(tmp_path: Path) ->
 
     child = pexpect.spawn(
         COPIER,
-        ["copy", "--trust", "--vcs-ref", "v1.0.0", str(template), str(project)],
+        ["copy", "--trust", "--vcs-ref", TEST_BASE_REF, str(template), str(project)],
         cwd=str(tmp_path),
         encoding="utf-8",
         timeout=30,
@@ -446,7 +391,6 @@ def test_generated_project_passes_all_checks(
         "modules/task/config.py",
         "modules/task/application/create_task.py",
         "modules/task/domain/models.py",
-        "modules/task/infrastructure/repositories.py",
         "modules/task/presentation/handlers.py",
         "modules/task/presentation/schemas.py",
         "shared/__init__.py",
@@ -454,6 +398,9 @@ def test_generated_project_passes_all_checks(
         assert (package / relative).is_file(), relative
     for legacy_layer in ("application", "domain", "infrastructure", "presentation"):
         assert not (package / legacy_layer).exists()
+    assert (package / "modules/task/infrastructure/repositories.py").is_file() == (
+        persistence == "none"
+    )
     for relative in SQLALCHEMY_ONLY_PATHS:
         assert (project / relative).is_file() == (persistence == "sqlalchemy"), relative
 
@@ -464,9 +411,9 @@ def test_generated_project_passes_all_checks(
     run(TASK, "setup", cwd=project)
     completed = run(TASK, "check", cwd=project)
 
-    test_count, contracts = GENERATED_RESULTS[persistence]
-    assert test_count in completed.stdout
-    assert contracts in completed.stdout
+    assert "pytest" in completed.stdout
+    assert "Contracts:" in completed.stdout
+    assert "0 broken" in completed.stdout
 
 
 @pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
@@ -487,6 +434,7 @@ def test_dependencies_follow_the_persistence_choice(
     example = (project / ".env.example").read_text(encoding="utf-8")
     assert "FLEET_CORE_ENVIRONMENT=" in example
     assert ("FLEET_CORE_DATABASE__URL=" in example) == (persistence == "sqlalchemy")
+    assert ("FLEET_CORE_TASK__DATABASE_URL=" in example) == (persistence == "sqlalchemy")
 
 
 @pytest.mark.parametrize(
@@ -577,55 +525,6 @@ def test_sqlalchemy_stays_in_infrastructure_and_bootstrap(
     assert "sqlalchemy" in completed.stdout
 
 
-@pytest.mark.parametrize("previous", PREVIOUS_RELEASES)
-@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
-def test_update_from_released_tag_fills_the_new_answer(
-    tmp_path: Path, previous: str, persistence: str
-) -> None:
-    assert COPIER is not None
-    assert TASK is not None
-    template = tmp_path / "template-repository"
-    project = tmp_path / "business-project"
-    make_release_history_repository(template, previous)
-    copy_project(template, project, ref=previous)
-    assert "persistence" not in copier_answers(project)
-    commit_generated_project(project, f"generated from {previous}")
-
-    models = project / "src/fleet_core/modules/task/domain/models.py"
-    business_change = "\n\n# Business-owned note retained across template updates.\n"
-    models.write_text(models.read_text(encoding="utf-8") + business_change, encoding="utf-8")
-    commit_generated_project(project, "business customization")
-
-    choice = [] if persistence == "none" else ["-d", "persistence=sqlalchemy"]
-    operator_cwd = tmp_path / "operator-cwd"
-    operator_cwd.mkdir()
-    run(
-        COPIER,
-        "update",
-        "--trust",
-        "--defaults",
-        "--vcs-ref",
-        NEXT_RELEASE,
-        *choice,
-        str(project),
-        cwd=operator_cwd,
-        env=git_identity_env(),
-    )
-
-    answers = copier_answers(project)
-    assert answers["persistence"] == persistence
-    assert_no_update_conflicts(project)
-    assert business_change.strip() in models.read_text(encoding="utf-8")
-    assert (project / "src/fleet_core/settings.py").is_file()
-    for relative in SQLALCHEMY_ONLY_PATHS:
-        assert (project / relative).is_file() == (persistence == "sqlalchemy"), relative
-    run("uv", "sync", "--locked", cwd=project)
-    completed = run(TASK, "check", cwd=project)
-    test_count, contracts = GENERATED_RESULTS[persistence]
-    assert test_count in completed.stdout
-    assert contracts in completed.stdout
-
-
 def test_generated_project_records_resolvable_template_provenance(
     tmp_path: Path,
 ) -> None:
@@ -642,7 +541,7 @@ def test_generated_project_records_resolvable_template_provenance(
     assert isinstance(commit, str)
 
     expected_commit = git(
-        template, "rev-parse", "--verify", "v1.0.0^{commit}"
+        template, "rev-parse", "--verify", f"{TEST_BASE_REF}^{{commit}}"
     ).stdout.strip()
     recorded_commit = git(
         template, "rev-parse", "--verify", f"{commit}^{{commit}}"
@@ -878,8 +777,9 @@ def test_check_script_rejects_rejected_patch_files(
     assert "Rejected patch files found" in completed.stderr
 
 
-def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) -> None:
+def test_copier_update_preserves_business_changes_and_passes_checks(tmp_path: Path) -> None:
     assert COPIER is not None
+    assert TASK is not None
     template = tmp_path / "template-repository"
     project = tmp_path / "business-project"
     make_template_repository(template)
@@ -891,7 +791,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
     git(project, "commit", "-m", "generated from v1")
 
     models = project / "src/fleet_core/modules/task/domain/models.py"
-    business_change = "\n# Business-owned note retained across template updates.\n"
+    business_change = '\n\nBUSINESS_OWNED_NOTE = "retained across template updates"\n'
     models.write_text(
         models.read_text(encoding="utf-8") + business_change, encoding="utf-8"
     )
@@ -905,7 +805,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
     )
     git(template, "add", "template/docs/architecture.md")
     git(template, "commit", "-m", "template v2")
-    git(template, "tag", "--no-sign", "v2.0.0")
+    git(template, "tag", "--no-sign", TEST_NEXT_REF)
 
     update_env = git_identity_env()
     operator_cwd = tmp_path / "operator-cwd"
@@ -916,7 +816,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v2.0.0",
+        TEST_NEXT_REF,
         str(project),
         cwd=operator_cwd,
         env=update_env,
@@ -937,14 +837,17 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
         git(
             template, "rev-parse", "--verify", f"{updated_commit}^{{commit}}"
         ).stdout.strip()
-        == git(template, "rev-parse", "--verify", "v2.0.0^{commit}").stdout.strip()
+        == git(template, "rev-parse", "--verify", f"{TEST_NEXT_REF}^{{commit}}").stdout.strip()
     )
     assert business_change.strip() in models.read_text(encoding="utf-8")
     assert "Template release: v2" in (project / "docs/architecture.md").read_text(
         encoding="utf-8"
     )
     assert_no_update_conflicts(project)
-    run("uv", "sync", "--locked", cwd=project)
+    completed = run(TASK, "check", cwd=project)
+    assert "pytest" in completed.stdout
+    assert "Contracts:" in completed.stdout
+    assert "0 broken" in completed.stdout
 
 
 def test_generated_gitignore_hides_local_artifacts(

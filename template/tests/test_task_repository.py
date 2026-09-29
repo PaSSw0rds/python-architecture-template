@@ -13,36 +13,24 @@ from typing import Protocol
 from uuid import uuid4
 
 import pytest
-{%- if persistence == 'sqlalchemy' %}
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
-{%- endif %}
 
 from {{ package_name }}.modules.task.application.ports import (
     TaskRepository,
     TaskTitleNotAvailableError,
 )
 from {{ package_name }}.modules.task.domain.models import Task, TaskTitle
+{%- if persistence != 'sqlalchemy' %}
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
-{%- if persistence == 'sqlalchemy' %}
-from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
-    SqlAlchemyTaskRepository,
-)
 {%- endif %}
 
 
 class ContractRepository(TaskRepository, Protocol):
     async def list_tasks(self) -> tuple[Task, ...]: ...
+{%- if persistence != 'sqlalchemy' %}
 
-{% if persistence == 'sqlalchemy' %}
-@pytest.fixture(params=["in_memory", "sqlalchemy"])
-def repository(request: pytest.FixtureRequest, engine: AsyncEngine) -> ContractRepository:
-    if request.param == "in_memory":
-        return InMemoryTaskRepository()
-    return SqlAlchemyTaskRepository(async_sessionmaker(engine, expire_on_commit=False))
-{%- else %}
-@pytest.fixture(params=["in_memory"])
-def repository(request: pytest.FixtureRequest) -> ContractRepository:
-    assert request.param == "in_memory"
+
+@pytest.fixture
+def repository() -> ContractRepository:
     return InMemoryTaskRepository()
 {%- endif %}
 

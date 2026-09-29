@@ -11,7 +11,7 @@ from typing import Self
 {%- endif %}
 
 {% if persistence == 'sqlalchemy' -%}
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 {% endif -%}
 from pydantic_settings import BaseSettings, SettingsConfigDict
 {%- if persistence == 'sqlalchemy' %}
@@ -71,6 +71,13 @@ class AppSettings(BaseSettings, GlobalSettings):  # pyright: ignore[reportIncomp
 def task_log_level(settings: AppSettings) -> LogLevel:
     """A Task log level overrides the global one; otherwise the global one applies."""
     return settings.task.log_level or settings.log_level
+{%- if persistence == 'sqlalchemy' %}
+
+
+def task_database_url(settings: AppSettings) -> SecretStr:
+    """The Task database URL overrides the application-wide URL when set."""
+    return settings.task.database_url or settings.database.url
+{%- endif %}
 
 
 def configure_logging(settings: AppSettings) -> None:
@@ -106,7 +113,7 @@ async def open_application(
     configure_logging(settings)
     database = settings.database
     engine = create_async_engine(
-        database.url.get_secret_value(),
+        task_database_url(settings).get_secret_value(),
         echo=database.echo,
         pool_pre_ping=database.pool_pre_ping,
     )

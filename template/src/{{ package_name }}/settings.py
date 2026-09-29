@@ -22,12 +22,14 @@ class GlobalSettings(BaseModel):
 
 
 class DatabaseSettings(BaseModel):
-    """Connection settings for the application-wide SQLAlchemy engine.
+    """Default connection settings for the one application SQLAlchemy engine.
 
-    ``url`` selects the dialect and async driver, for example
+    ``url`` is required and selects the dialect and async driver, for example
     ``sqlite+aiosqlite:///./local.db`` or ``postgresql+asyncpg://...``.
-    ``create_schema`` is for local development and tests only; production
-    schemas are managed by migrations.
+    When the Task module sets ``database_url``, Bootstrap uses that URL
+    instead. ``echo``, ``pool_pre_ping``, and ``create_schema`` still apply to
+    the engine. ``create_schema`` is for local development and tests only;
+    production schemas are managed by migrations.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+{%- if persistence == 'sqlalchemy' %}
+from pathlib import Path
+{%- endif %}
 
 import pytest
 {%- if persistence == 'sqlalchemy' %}
@@ -80,6 +83,22 @@ async def test_engine_is_disposed_when_the_application_body_fails(
             raise RuntimeError("request failed")
 
     assert len(disposed_engines) == 1
+
+
+@pytest.mark.asyncio
+async def test_task_database_url_override_selects_the_task_engine(tmp_path: Path) -> None:
+    global_database = tmp_path / "global.db"
+    task_database = tmp_path / "task.db"
+    settings = settings_for(
+        f"sqlite+aiosqlite:///{global_database}",
+        task=TaskConfig.model_validate({"database_url": f"sqlite+aiosqlite:///{task_database}"}),
+    )
+
+    async with open_application(settings):
+        pass
+
+    assert task_database.is_file()
+    assert not global_database.exists()
 
 
 @pytest.mark.asyncio

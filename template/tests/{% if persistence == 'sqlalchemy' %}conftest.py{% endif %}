@@ -6,9 +6,12 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from {{ package_name }}.modules.task.infrastructure.orm import TaskOrmBase
+from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
+    SqlAlchemyTaskRepository,
+)
 
 
 @pytest.fixture
@@ -32,3 +35,9 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
         yield engine
     finally:
         await engine.dispose()
+
+
+@pytest.fixture
+def repository(engine: AsyncEngine) -> SqlAlchemyTaskRepository:
+    """The SQLAlchemy adapter against this test's SQLite database."""
+    return SqlAlchemyTaskRepository(async_sessionmaker(engine, expire_on_commit=False))

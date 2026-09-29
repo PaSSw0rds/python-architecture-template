@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict{% if persistence == 'sqlalchemy' %}, SecretStr{% endif %}
 
 
 class TaskConfig(BaseModel):
@@ -16,3 +16,8 @@ class TaskConfig(BaseModel):
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] | None = None
     """Overrides the global log level for Task loggers when set."""
+{%- if persistence == 'sqlalchemy' %}
+
+    database_url: SecretStr | None = None
+    """Overrides the application-wide database URL for Task persistence when set."""
+{%- endif %}
