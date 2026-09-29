@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from {{ package_name }}.domain.models import Task
+from {{ package_name }}.modules.task.domain.models import Task
 
 
 class TaskTitleNotAvailableError(Exception):

@@ -1,169 +1,65 @@
 # Verification report
 
-Date: 2026-09-28  
+Date: 2026-09-29
 Repository: `python-architecture-template working tree`
 
 ## Result
 
-The template passed delivery acceptance. No test was skipped, and no production architecture or feature was added during verification. The current repository has no commits and no Git remote.
+The v0.3.0 template renders a Module First project with Clean Architecture and Ports and Adapters inside `modules/task`. No test was skipped. The main repository was not committed, tagged, or pushed; all Copier upgrade repositories and release tags used by tests were temporary.
 
-## Repository and generated-project boundaries
+A recoverable local branch, `codex/backup-v0.3.0-pre-refactor`, points to the pre-refactor `v0.2.1` commit.
 
-The repository root is the template product and maintenance workspace. It contains:
+## Fresh generated project
 
-- `copier.yml`, which defines questions, selects `template/` as the render source, and runs the trusted `uv lock` task.
-- Root `pyproject.toml` and `uv.lock`, which install Copier and pytest for testing the template itself.
-- `tests/test_template.py`, which generates disposable projects and validates them from outside.
-- `docs/`, ADRs, the maintainer guide, and CI configuration for template maintainers.
+A disposable Git template repository was created from the working tree, tagged for the test, and used to render a fresh project. The generated package contains only `bootstrap.py`, `modules`, and `shared` at its controlled top level. CreateTask lives under `modules/task`; the old global `application`, `domain`, `infrastructure`, and `presentation` directories do not exist.
 
-`template/` is the source copied into each business project. Its own `pyproject.toml` is therefore intentionally separate: after rendering, it becomes the generated project's package metadata and configures Ruff, Pyright, pytest, pytest-asyncio, Import Linter, build metadata, and development dependencies. The root `pyproject.toml` must not be copied because generated services do not need Copier or the template integration test harness.
-
-The local `.idea/` directory is outside `template/` and is not rendered into projects.
-
-## Copier path verification
-
-Relevant configuration:
-
-```yaml
-_subdirectory: template
-_answers_file: .copier-answers.yml
-_templates_suffix: ""
-_tasks:
-  - command: uv lock
-```
-
-The only dynamic directory is `template/src/{{ package_name }}`. It represents the import package inside the generated project's `src/` directory, not another project root.
-
-Command executed:
-
-```bash
-uv run copier copy --trust --defaults \
-  -d project_name='Acceptance Project' \
-  -d package_name='acceptance_core' \
-  . "$TEMP/project"
-```
-
-Result:
-
-- Copier exit status: `0`.
-- Generated root contains `pyproject.toml`, `.copier-answers.yml`, `uv.lock`, `docs/`, `scripts/`, `tests/`, and `src/` directly.
-- Package exists at `src/acceptance_core`.
-- No `acceptance-project/` directory exists below the destination.
-- Each explicit path assertion exited with status `0`.
-
-The command reports a dirty local-template warning because the main repository deliberately has no commit. This does not occur when consumers use a published immutable Git tag.
-
-## Generated-project positive verification
-
-Commands executed in the rendered Acceptance Project:
+Commands:
 
 ```bash
 uv sync --locked
 uv run python scripts/check.py
 ```
 
-Both commands exited with status `0`. The check script produced:
+Observed results:
 
-- Ruff lint: `All checks passed`.
-- Ruff format: `23 files already formatted`.
-- Pyright strict: `0 errors, 0 warnings, 0 informations`.
-- pytest: `11 passed` from 11 collected tests.
-- Import Linter: `5 kept, 0 broken`.
+- Ruff lint: passed.
+- Ruff format: 26 files already formatted.
+- Pyright strict: 0 errors, 0 warnings, 0 informations.
+- Generated-project pytest: 11 passed.
+- Import Linter: 8 kept, 0 broken.
 
-## Negative architecture verification
+The generated tests retain CreateTask behavior, atomic duplicate-title enforcement, the twenty-way concurrent-create single-winner assertion, repository failure propagation, framework-independent Handler mapping, ContextVar restoration, and cancellation propagation.
 
-### Domain importing Infrastructure
+## Architecture rejection tests
 
-A disposable copy was modified by appending this import to `domain/models.py`:
+Disposable generated-project copies proved that the following changes fail Import Linter:
 
-```python
-from acceptance_core.infrastructure.repositories import InMemoryTaskRepository
-```
+- Task Domain importing Task Infrastructure;
+- Task Presentation importing Task Infrastructure;
+- Task importing a separately declared Storage business module;
+- Shared importing Task business code;
+- an undeclared package-level module.
 
-Command:
+Additional generated-project checks reject conflict markers, `*.rej` files, unresolved Git entries, and residual legacy top-level layer directories.
 
-```bash
-uv run lint-imports
-```
+## Copier upgrade verification
 
-Expected and observed exit status: `1`.
+All upgrade tests create isolated Git repositories below pytest temporary directories.
 
-Observed reasons:
+- Unmodified v0.2.0 and v0.2.1 projects update to the Module First layout without old global layer directories or unmerged files.
+- A v0.2.1 project with customized `services.py`, `models.py`, and `bootstrap.py` updates cleanly, retains every business marker, passes the complete generated-project check, and has no unmerged files.
+- A v0.2.1 project with additional CancelTask Application and Domain files retains those files. Because their owner cannot be inferred safely, the update/check path reports unresolved or legacy structure instead of deleting or silently classifying them.
+- The existing generic Copier update test still verifies source provenance, preservation of a business-owned model change, documentation merge, relocking, and absence of unresolved state.
 
-- `All top-level modules are declared architecture layers BROKEN`.
-- `Domain is independent BROKEN`.
-- Diagnostic: `acceptance_core.domain.models -> acceptance_core.infrastructure.repositories`.
+The v0.3.0 pre-migration performs `git mv` only for the known stock CreateTask files and rewrites their module imports before Copier's merge. A post-migration step automatically keeps an unambiguous user-only conflict side; conflicts in which both sides contain content remain explicit. The migration does not treat every old file as Task code.
 
-This proves the test observes a real broken dependency rather than merely checking configuration text.
-
-### Undeclared top-level module
-
-A disposable copy added `src/acceptance_core/rogue.py` without declaring it as a layer.
+## Template integration suite
 
 Command:
 
 ```bash
-uv run lint-imports
-```
-
-Expected and observed exit status: `1`.
-
-Observed reasons:
-
-- Exhaustive layers contract reported `BROKEN`.
-- Diagnostic: `The following modules are not listed as layers: acceptance_core.rogue`.
-
-The contract uses the official `containers = ["acceptance_core"]` form with `exhaustive = true`, so new children of the package container cannot silently escape the architecture.
-
-## Copier v1 to v2 update verification
-
-The automated test `test_copier_update_preserves_business_changes_and_relocks` performed the following entirely under pytest temporary directories:
-
-1. Created a temporary template Git repository, committed the template, and tagged unsigned `v1.0.0`.
-2. Generated a business project from v1 with `--trust`, including `.copier-answers.yml` and `uv.lock`.
-3. Initialized and committed only the temporary business repository.
-4. Added and committed a business-owned modification to `domain/models.py`.
-5. Changed template documentation, committed it, and tagged unsigned `v2.0.0`.
-6. Ran `copier update --trust --defaults --vcs-ref v2.0.0`.
-7. Asserted that the v2 template change appeared, the business modification remained, no unmerged Git entries or conflict markers existed, and `uv sync --locked` succeeded.
-
-Verification command:
-
-```bash
 uv sync --locked
-uv run pytest -vv
+uv run pytest -q
 ```
 
-Exit status: `0`. Pytest collected five template acceptance tests and reported `5 passed in 18.51s`:
-
-- generated project full validation;
-- illegal Domain-to-Infrastructure dependency rejection;
-- undeclared top-level module rejection;
-- conflict-marker rejection;
-- Copier v1-to-v2 update with business-code preservation and relocking.
-
-No commit or tag was created in the main repository during this process.
-
-## How to use each repository type
-
-### Template repository maintainers
-
-Work at the repository root. Modify files under `template/`, architecture documentation, Copier configuration, or template integration tests as appropriate. Run:
-
-```bash
-uv sync --locked
-uv run pytest -vv
-```
-
-Before publishing, review an actual generated project and the disposable upgrade test, then release the template with an immutable Git tag as described in `docs/guide-for-maintainers.md`.
-
-### Generated business projects
-
-Create a project from a reviewed tag using Copier with `--trust`; this permission is required because the template runs `uv lock`. Inside the generated project, use:
-
-```bash
-uv sync --locked
-uv run python scripts/check.py
-```
-
-Application development happens only in the generated repository. Upgrade it from a clean worktree with `copier update --trust --vcs-ref <reviewed-tag>`, resolve any reported conflict, and rerun the check script before committing the update.
+Result: `15 passed in 53.36s`.

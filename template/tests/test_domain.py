@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from {{ package_name }}.domain.models import InvalidTaskTitle, TaskTitle
+from {{ package_name }}.modules.task.domain.models import InvalidTaskTitle, TaskTitle
 
 
 def test_task_title_normalizes_whitespace() -> None:

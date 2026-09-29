@@ -3,9 +3,9 @@ from __future__ import annotations
 from contextvars import ContextVar
 from dataclasses import asdict
 
-from {{ package_name }}.application.dto import CreateTaskCommand
-from {{ package_name }}.application.errors import TaskAlreadyExistsError
-from {{ package_name }}.application.services import CreateTaskService
+from {{ package_name }}.modules.task.application.create_task import CreateTaskService
+from {{ package_name }}.modules.task.application.dto import CreateTaskCommand
+from {{ package_name }}.modules.task.application.errors import TaskAlreadyExistsError
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 

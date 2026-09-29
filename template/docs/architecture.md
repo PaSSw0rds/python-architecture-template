@@ -1,13 +1,14 @@
 # Architecture
 
-Dependencies point inward:
+Business ownership comes first. Dependencies point inward inside each module:
 
 ```text
-bootstrap -> presentation -> application -> domain
-          -> infrastructure -> application -> domain
+bootstrap -> modules/<business>/presentation -> application -> domain
+          -> modules/<business>/infrastructure -> application -> domain
+          -> shared
 ```
 
-Presentation and Infrastructure are independent. Bootstrap performs all concrete wiring.
+Business modules are mutually independent by default. Presentation and Infrastructure inside a module are independent. Bootstrap performs all concrete wiring and is the only composition root.
 
 Architecture defines boundaries, not mandatory execution paths. A use case uses only the layers and collaborators it needs. An Application Service may perform simple logic directly; it does not require a Domain Service, Port, Repository, or Adapter by default.
 
@@ -21,6 +22,18 @@ Before adding an abstraction, ask whether it has an independent responsibility, 
 - **State constraint:** an order that can be cancelled only before shipment should enforce the rule on the `Order` Entity. The Application Service coordinates; it does not own or duplicate the invariant.
 - **External storage:** persistence belongs behind an Application-owned Repository Port and an Infrastructure Adapter so database semantics remain outside Application and Domain.
 
-The included `CreateTask` feature is a deliberately multi-layer example, not a mandatory path for every feature. `TaskTitle` owns its normalization, validation, and conflict key. The Repository Port is justified by the real requirement to atomically persist and reserve that key. Adapters must never implement this as a separate existence query followed by a save.
+The included `modules/task` feature is a deliberately multi-layer example, not a mandatory path for every module or feature. A business module creates only the layers it needs. `TaskTitle` owns its normalization, validation, and conflict key. The Repository Port is justified by the real requirement to atomically persist and reserve that key. Adapters must never implement this as a separate existence query followed by a save.
+
+## Module boundaries
+
+Code with a clear business owner stays in that module. One module must not import another module's Domain, Application Service, Presentation, or Infrastructure implementation. If cross-module collaboration becomes necessary, first decide interface ownership and dependency direction, then record the decision in an ADR. This template intentionally provides no event bus or public-API framework in advance of that need.
+
+Import Linter applies three levels of control: the package root exhaustively declares `bootstrap`, `modules`, and `shared`; `modules` exhaustively declares each mutually independent business module; and each declared business module enforces its actual internal layers. Adding a module or layer therefore requires an explicit architecture change rather than an unreviewed directory.
+
+## Shared Kernel
+
+`shared` is reserved for concrete, domain-neutral foundations that are genuinely used across business modules. Similar-looking code is not sufficient reason to extract it. Code with Task, Storage, Identity, or another business meaning stays with that module.
+
+Do not add generic `utils`, `helpers`, `managers`, `common`, base services, universal exceptions, or speculative lifecycle wrappers. Every Shared component must have a responsibility-revealing name, must not depend on a business module or its Infrastructure Adapter, and must be documented with the reason it cannot belong to an existing module. The empty package establishes the controlled boundary; it does not justify adding abstractions before a real requirement exists.
 
 Domain stays synchronous. ContextVar values are reset with their tokens in `finally`. TaskGroup children acquire distinct database sessions and preserve cancellation propagation. AsyncExitStack is used by Bootstrap only when real resources have async cleanup behavior.

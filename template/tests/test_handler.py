@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from {{ package_name }}.application.services import CreateTaskService
-from {{ package_name }}.domain.models import Task
-from {{ package_name }}.infrastructure.repositories import InMemoryTaskRepository
-from {{ package_name }}.presentation.handlers import (
+from {{ package_name }}.modules.task.application.create_task import CreateTaskService
+from {{ package_name }}.modules.task.domain.models import Task
+from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
+from {{ package_name }}.modules.task.presentation.handlers import (
     CreateTaskHandler,
     current_request_id,
 )

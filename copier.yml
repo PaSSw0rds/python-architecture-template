@@ -4,6 +4,14 @@ _templates_suffix: ""
 _tasks:
   - command: uv lock
     when: "{{ _copier_operation in ['copy', 'update'] }}"
+_migrations:
+  - version: 0.3.0
+    command:
+      - "{{ _copier_python }}"
+      - "{{ _copier_conf.src_path }}/migrations/v0_3_0.py"
+      - "{{ package_name }}"
+      - "{{ _stage }}"
+    when: "{{ _stage in ['before', 'after'] }}"
 
 project_name:
   type: str

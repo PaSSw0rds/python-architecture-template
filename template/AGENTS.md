@@ -2,14 +2,18 @@
 
 ## Dependencies
 
-- Domain imports Domain only and remains synchronous and technology-free.
-- Application imports Domain only. It owns use cases and Protocol Ports.
-- Presentation imports Application only.
-- Infrastructure may import Application and Domain.
+- Organize business code under `modules/<business>`; do not return to global layer buckets.
+- A module's Domain imports only its own Domain and explicitly approved foundations, and remains synchronous and technology-free.
+- A module's Application imports its own Domain only. It owns use cases and Protocol Ports.
+- A module's Presentation imports its own Application only.
+- A module's Infrastructure may import its own Application and Domain.
+- Business modules are mutually independent by default. Record interface ownership and dependency direction in an ADR before allowing cross-module collaboration.
+- Shared is domain-neutral, has responsibility-revealing names, and never imports business modules or their Infrastructure Adapters. Similar code alone does not justify moving it to Shared.
+- Do not create Shared Utils, Helpers, Managers, Common modules, base services, universal exception systems, or speculative resource wrappers.
 - Bootstrap is the only module that assembles all layers.
 - Presentation and Infrastructure never import one another.
 
-Run `uv run lint-imports` after changing package structure. New top-level package modules must be added to the architecture decision and exhaustive contract deliberately.
+Run `uv run lint-imports` after changing package structure. New top-level areas, business modules, and module layers must be added to the architecture decision and exhaustive contracts deliberately. Document why every new Shared component cannot belong to an existing business module.
 
 ## Services
 

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from {{ package_name }}.application.services import CreateTaskService
-from {{ package_name }}.infrastructure.clock import SystemClock
-from {{ package_name }}.infrastructure.repositories import InMemoryTaskRepository
-from {{ package_name }}.presentation.handlers import CreateTaskHandler
+from {{ package_name }}.modules.task.application.create_task import CreateTaskService
+from {{ package_name }}.modules.task.infrastructure.clock import SystemClock
+from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
+from {{ package_name }}.modules.task.presentation.handlers import CreateTaskHandler
 
 
 @dataclass(frozen=True, slots=True)

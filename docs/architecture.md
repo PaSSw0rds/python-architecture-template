@@ -2,16 +2,23 @@
 
 ## Dependency rule
 
-Generated projects contain five controlled top-level modules beneath one package:
+Generated projects use Module First business ownership with controlled top-level architecture areas:
 
 ```text
-bootstrap -> presentation -> application -> domain
-          -> infrastructure -> application -> domain
+bootstrap -> modules/<business>/presentation -> application -> domain
+          -> modules/<business>/infrastructure -> application -> domain
+          -> shared
 ```
 
-The arrows indicate allowed dependencies, not required imports. Domain depends only on Domain. Application depends only on Domain. Presentation depends only on Application. Infrastructure may depend on Application and Domain. Bootstrap is the composition root and may import every layer. Presentation and Infrastructure are independent adapters.
+The arrows indicate allowed dependencies, not required imports. Each business module owns its Domain, Application, Presentation, and Infrastructure code, but creates only the layers it needs. Domain depends only on its own Domain and approved foundations. Application depends on its own Domain. Presentation depends only on its own Application. Infrastructure may depend on its own Application and Domain. Bootstrap is the composition root and may import every layer. Presentation and Infrastructure remain independent adapters.
 
-Import Linter enforces the complete package layout with a container-based exhaustive layers contract. Additional forbidden contracts remove dependencies that the broad layer ordering would otherwise allow, such as Presentation importing Domain directly.
+Import Linter enforces the package root, the declared mutually independent business modules, and each module's internal layers with container-based exhaustive contracts. Additional forbidden contracts remove dependencies that broad ordering would otherwise allow, such as Presentation importing Domain directly or Shared importing a business module.
+
+## Business modules and Shared Kernel
+
+Business modules are mutually independent by default. Direct imports of another module's internal Domain, Application Service, Presentation, or Infrastructure code are prohibited. A real cross-module requirement must first define interface ownership and dependency direction in an ADR; the template does not speculate with an event bus or public API framework.
+
+`shared` is a small, domain-neutral Shared Kernel, not a miscellaneous directory. A component belongs there only when it is genuinely cross-business, has a precise responsibility, and cannot naturally belong to an existing module. Similar code in two places is not by itself evidence for sharing. Shared must never depend on a business module or its Infrastructure Adapter. Generic Utils, Helpers, Managers, Common modules, base services, universal exception hierarchies, and speculative resource wrappers are rejected.
 
 ## Service boundaries
 
@@ -42,7 +49,7 @@ An order that may be cancelled only before shipment should enforce `order.cancel
 
 Saving an order crosses a technical boundary. Application owns a behavior-oriented `OrderRepository` Port; Infrastructure implements it for the selected database; Bootstrap wires the implementation. The Port exists to isolate storage semantics and failures, not to make a simple use case look layered. If no external storage or service is called, no Adapter is needed.
 
-The included `CreateTask` feature is deliberately a multi-layer example, not a required blueprint for every feature. `TaskTitle` owns normalization, validation, and its conflict key because those rules naturally belong to the Value Object. The Repository Port exists because atomic persistence and title reservation are real external-storage concerns. Adapters must not implement that operation as a separate existence query followed by a save, which would introduce a time-of-check/time-of-use race.
+The included `modules/task` feature is deliberately a multi-layer example, not a required blueprint for every module or feature. `TaskTitle` owns normalization, validation, and its conflict key because those rules naturally belong to the Value Object. The Repository Port exists because atomic persistence and title reservation are real external-storage concerns. Adapters must not implement that operation as a separate existence query followed by a save, which would introduce a time-of-check/time-of-use race.
 
 ## Async lifecycle
 

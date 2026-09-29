@@ -2,7 +2,7 @@
 
 {{ project_description }}
 
-This project is generated from `python-architecture-template`. It uses Clean Architecture with framework-independent async use cases.
+This project is generated from `python-architecture-template`. It uses Module First organization with Clean Architecture, Ports and Adapters, and framework-independent async use cases.
 
 ## Setup and validation
 
@@ -26,10 +26,11 @@ uv run python scripts/check.py
 
 ## Architecture
 
-- `domain`: pure entities, values, and business rules.
-- `application`: use cases, DTOs, and Ports.
-- `infrastructure`: concrete technical Adapters.
-- `presentation`: framework-independent input/output mapping.
+- `modules/<business>/domain`: pure entities, values, and business rules owned by one business module.
+- `modules/<business>/application`: use cases, DTOs, errors, and Protocol Ports.
+- `modules/<business>/infrastructure`: concrete technical Adapters.
+- `modules/<business>/presentation`: framework-independent input/output mapping.
+- `shared`: a deliberately small, domain-neutral Shared Kernel; it is not a utilities directory.
 - `bootstrap.py`: the sole composition root.
 
-See `docs/architecture.md` and `AGENTS.md` before adding behavior.
+A business module creates only the layers it actually needs. See `docs/architecture.md` and `AGENTS.md` before adding behavior or shared code.

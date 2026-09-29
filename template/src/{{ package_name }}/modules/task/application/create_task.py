@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from {{ package_name }}.domain.models import Task, TaskTitle
+from {{ package_name }}.modules.task.domain.models import Task, TaskTitle
 
 from .dto import CreatedTask, CreateTaskCommand
 from .errors import TaskAlreadyExistsError

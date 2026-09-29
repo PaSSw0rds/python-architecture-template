@@ -23,7 +23,7 @@ Start from a clean, committed business repository. Review the target template ta
 
 ## Add an Application Service
 
-Name it for one use case, place it under `application/services`, and give it only the collaborators that use case actually requires. Simple logic may stay in the Application Service. Prefer an Entity or Value Object for rules it naturally owns; add a Domain Service only for a meaningful rule with no such owner. Reuse an existing component when its responsibility matches. Do not add a Port, Repository, Adapter, interface, base class, Service, Manager, or Helper merely to complete a four-layer path.
+Choose the owning business module first. Name the file and service for one use case, such as `modules/task/application/create_task.py`, and give it only the collaborators that use case actually requires. A module creates only the layers it needs. Simple logic may stay in the Application Service. Prefer an Entity or Value Object for rules it naturally owns; add a Domain Service only for a meaningful rule with no such owner. Reuse an existing component when its responsibility matches. Do not add a Port, Repository, Adapter, interface, base class, Service, Manager, or Helper merely to complete a four-layer path.
 
 Before extracting anything, ask whether it has an independent responsibility, represents a real business rule, technical boundary, resource lifecycle, or reuse need, and whether merging it into the caller would actually reduce maintainability. If complexity grows into distinct invariants or workflows, move them to the correct focused owner instead of leaving them in the Application Service. Add service tests before wiring any required dependencies in Bootstrap and exposing the use case through Presentation.
 
@@ -37,8 +37,12 @@ Write down whether the resource is process-, request-, or operation-scoped and w
 
 ## Change architecture rules
 
-Update the architecture document and ADR first. Modify both the exhaustive container contract and any forbidden contracts. Keep a positive generated-project check, a negative illegal-import test, and a negative undeclared-top-level-module test. A rule change is incomplete unless all three demonstrate the intended boundary.
+Update the architecture document and ADR first. Modify the root, business-module, and module-internal exhaustive contracts plus any forbidden contracts. Keep positive generated-project checks and negative tests for cross-layer, cross-module, Shared-to-business, and undeclared-top-level imports. A rule change is incomplete unless those tests demonstrate the intended boundaries.
+
+## Add to Shared
+
+Do not start in Shared. First identify why the component has no natural business owner and why actual cross-business use requires one implementation. Similar code is not sufficient evidence. Use a responsibility-revealing name and document the ownership decision in the architecture guide or an ADR. Shared must remain independent of all business modules and their Infrastructure Adapters.
 
 ## Publish a new template version
 
-Run `uv run pytest`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag.
+Run `uv run pytest`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag. For the v0.3.0 structural change, follow `docs/migrations/v0.3.0.md`; generated projects receive the same migration guide. Test upgrades only in disposable Git repositories.
