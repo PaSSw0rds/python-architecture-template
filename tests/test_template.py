@@ -6,10 +6,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import pexpect
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 COPIER = shutil.which("copier")
+TASK = shutil.which("task")
+TEMPLATE_JUNK = {
+    ".ruff_cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    "__pycache__",
+    ".venv",
+    ".DS_Store",
+}
+GENERATED_TEST_COUNT = "17 passed"
 
 
 def run(
@@ -37,10 +48,27 @@ def configure_git(cwd: Path) -> None:
     git(cwd, "config", "user.email", "template-tests@example.invalid")
 
 
+def ignore_template_junk(directory: str, names: list[str]) -> set[str]:
+    del directory
+    return {
+        name
+        for name in names
+        if name in TEMPLATE_JUNK or name.endswith((".pyc", ".pyo"))
+    }
+
+
+def copy_template_tree(destination: Path) -> None:
+    shutil.copytree(
+        ROOT / "template",
+        destination,
+        ignore=ignore_template_junk,
+    )
+
+
 def make_template_repository(destination: Path) -> None:
     destination.mkdir()
     shutil.copy2(ROOT / "copier.yml", destination / "copier.yml")
-    shutil.copytree(ROOT / "template", destination / "template")
+    copy_template_tree(destination / "template")
     shutil.copytree(ROOT / "migrations", destination / "migrations")
     git(destination, "init")
     configure_git(destination)
@@ -49,9 +77,11 @@ def make_template_repository(destination: Path) -> None:
     git(destination, "tag", "--no-sign", "v1.0.0")
 
 
-def copy_project(template: Path, destination: Path, *, ref: str = "v1.0.0") -> None:
+def copy_project(
+    template: Path, destination: Path, *, ref: str = "v1.0.0"
+) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
-    run(
+    return run(
         COPIER,
         "copy",
         "--trust",
@@ -65,6 +95,28 @@ def copy_project(template: Path, destination: Path, *, ref: str = "v1.0.0") -> N
         str(template),
         str(destination),
         cwd=template.parent,
+    )
+
+
+def copy_project_with_defaults(
+    template: Path,
+    destination: Path,
+    *,
+    ref: str = "v1.0.0",
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    assert COPIER is not None
+    return run(
+        COPIER,
+        "copy",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        ref,
+        str(template),
+        str(destination),
+        cwd=template.parent,
+        check=check,
     )
 
 
@@ -89,15 +141,17 @@ def make_v03_upgrade_repository(destination: Path, old_ref: str) -> None:
     git(destination, "tag", "--no-sign", old_ref)
 
     shutil.rmtree(destination / "template")
-    shutil.copytree(ROOT / "template", destination / "template")
+    copy_template_tree(destination / "template")
     shutil.copytree(ROOT / "migrations", destination / "migrations")
     shutil.copy2(ROOT / "copier.yml", destination / "copier.yml")
     git(destination, "add", "-A")
-    git(destination, "commit", "-m", "template v0.3.0")
-    git(destination, "tag", "--no-sign", "v0.3.0")
+    git(destination, "commit", "-m", "template v0.4.0")
+    git(destination, "tag", "--no-sign", "v0.4.0")
 
 
-def update_project(project: Path) -> subprocess.CompletedProcess[str]:
+def update_project(
+    project: Path, *, ref: str = "v0.4.0"
+) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
     update_env = os.environ.copy()
     update_env["GIT_CONFIG_COUNT"] = "2"
@@ -111,7 +165,7 @@ def update_project(project: Path) -> subprocess.CompletedProcess[str]:
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v0.3.0",
+        ref,
         str(project),
         cwd=project.parent,
         check=False,
@@ -165,9 +219,131 @@ def generated_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return project
 
 
+def test_root_task_list_documents_public_commands() -> None:
+    assert TASK is not None, "Go Task must be installed to validate Taskfile.yml"
+    completed = run(TASK, "--list", cwd=ROOT)
+
+    for name in ("setup", "test", "check"):
+        assert name in completed.stdout
+    assert "template-maintenance" in completed.stdout
+
+
+def test_default_project_generates_and_shows_after_copy_message(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "default-project"
+    make_template_repository(template)
+
+    completed = copy_project_with_defaults(template, project)
+    output = completed.stdout + completed.stderr
+
+    assert (project / "src/example_service/bootstrap.py").is_file()
+    assert f'Project "Example Service" was created at {project}' in output
+    assert "task setup" in output
+    assert "task check" in output
+    assert "AGENTS.md and docs/architecture.md" in output
+    assert "CreateTask use case" in output
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        ("project_name", "", "non-empty, single-line project name"),
+        ("project_name", " Fleet Planner", "non-empty, single-line project name"),
+        ("project_name", "Fleet\nPlanner", "non-empty, single-line project name"),
+        ("package_name", "Fleet_Core", "lowercase snake_case Python package"),
+        ("package_name", "fleet-core", "lowercase snake_case Python package"),
+        ("package_name", "fleet__core", "lowercase snake_case Python package"),
+        ("package_name", "fleet_", "lowercase snake_case Python package"),
+        ("package_name", "1fleet", "lowercase snake_case Python package"),
+        ("package_name", "class", "lowercase snake_case Python package"),
+        ("project_description", "", "non-empty, single-line description"),
+        ("project_description", " Description", "non-empty, single-line description"),
+        ("project_description", "First\nSecond", "non-empty, single-line description"),
+    ],
+)
+def test_cli_data_rejects_invalid_answers(
+    tmp_path: Path, field: str, value: str, expected: str
+) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "invalid-project"
+    make_template_repository(template)
+    assert COPIER is not None
+
+    completed = run(
+        COPIER,
+        "copy",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        "v1.0.0",
+        "-d",
+        f"{field}={value}",
+        str(template),
+        str(project),
+        cwd=tmp_path,
+        check=False,
+    )
+
+    assert completed.returncode != 0
+    assert expected in completed.stderr
+    assert not project.exists()
+
+
+def test_interactive_cli_reprompts_after_invalid_project_name(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "interactive-project"
+    make_template_repository(template)
+    assert COPIER is not None
+
+    child = pexpect.spawn(
+        COPIER,
+        ["copy", "--trust", "--vcs-ref", "v1.0.0", str(template), str(project)],
+        cwd=str(tmp_path),
+        encoding="utf-8",
+        timeout=30,
+    )
+    child.setwinsize(40, 200)
+    child.expect("Human-readable project name")
+    child.sendcontrol("u")
+    child.sendline(" Fleet Planner")
+    child.expect("Enter a non-empty")
+    child.sendcontrol("u")
+    child.sendline("Fleet Planner")
+    child.expect("Importable Python package name")
+    child.sendline("")
+    child.expect("One-line project description")
+    child.sendline("")
+    child.expect(pexpect.EOF)
+    child.close()
+
+    assert child.exitstatus == 0
+    assert (project / "src/fleet_planner/bootstrap.py").is_file()
+
+
+def test_strict_undefined_rejects_missing_template_variable(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "undefined-project"
+    make_template_repository(template)
+    (template / "template/undefined.txt").write_text(
+        "{{ missing_template_value }}\n", encoding="utf-8"
+    )
+    git(template, "add", "template/undefined.txt")
+    git(template, "commit", "-m", "add undefined template variable")
+    git(template, "tag", "--no-sign", "v1.1.0")
+
+    completed = copy_project_with_defaults(
+        template, project, ref="v1.1.0", check=False
+    )
+
+    assert completed.returncode != 0
+    assert "missing_template_value" in completed.stderr
+    assert "undefined" in completed.stderr.lower()
+
+
 def test_generated_project_passes_all_checks(generated_project: Path) -> None:
     assert (generated_project / ".copier-answers.yml").is_file()
     assert (generated_project / "uv.lock").is_file()
+    assert (generated_project / "Taskfile.yml").is_file()
     package = generated_project / "src/fleet_core"
     assert (package / "modules/task/application/create_task.py").is_file()
     assert (package / "modules/task/domain/models.py").is_file()
@@ -177,10 +353,14 @@ def test_generated_project_passes_all_checks(generated_project: Path) -> None:
     for legacy_layer in ("application", "domain", "infrastructure", "presentation"):
         assert not (package / legacy_layer).exists()
 
-    run("uv", "sync", "--locked", cwd=generated_project)
-    completed = run("uv", "run", "python", "scripts/check.py", cwd=generated_project)
+    assert TASK is not None, "Go Task must be installed to validate generated commands"
+    listed = run(TASK, "--list", cwd=generated_project)
+    for name in ("setup", "lint", "typecheck", "test", "architecture", "check"):
+        assert name in listed.stdout
+    run(TASK, "setup", cwd=generated_project)
+    completed = run(TASK, "check", cwd=generated_project)
 
-    assert "11 passed" in completed.stdout
+    assert GENERATED_TEST_COUNT in completed.stdout
     assert "Contracts: 8 kept, 0 broken" in completed.stdout
 
 
@@ -278,6 +458,73 @@ def test_business_modules_cannot_import_each_other(
     assert completed.returncode != 0
     assert "fleet_core.modules.task" in completed.stdout
     assert "fleet_core.modules.storage" in completed.stdout
+
+
+def test_undeclared_business_module_fails(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    project = tmp_path / "undeclared-business-module"
+    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
+    billing = project / "src/fleet_core/modules/billing"
+    billing.mkdir()
+    (billing / "__init__.py").write_text('"""Billing."""\n', encoding="utf-8")
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert "not listed as layers" in completed.stdout
+    assert "fleet_core.modules.billing" in completed.stdout
+
+
+def test_undeclared_task_layer_fails(generated_project: Path, tmp_path: Path) -> None:
+    project = tmp_path / "undeclared-task-layer"
+    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
+    helper = project / "src/fleet_core/modules/task/helpers.py"
+    helper.write_text('"""Undeclared task layer."""\n', encoding="utf-8")
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert "not listed as layers" in completed.stdout
+    assert "fleet_core.modules.task.helpers" in completed.stdout
+
+
+def test_task_presentation_cannot_import_task_domain(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    project = tmp_path / "presentation-domain"
+    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
+    handlers = project / "src/fleet_core/modules/task/presentation/handlers.py"
+    handlers.write_text(
+        handlers.read_text(encoding="utf-8")
+        + "\nfrom fleet_core.modules.task.domain.models import TaskTitle\n",
+        encoding="utf-8",
+    )
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert "fleet_core.modules.task.presentation" in completed.stdout
+    assert "fleet_core.modules.task.domain" in completed.stdout
+
+
+def test_task_application_cannot_import_task_infrastructure(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    project = tmp_path / "application-infrastructure"
+    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
+    create_task = project / "src/fleet_core/modules/task/application/create_task.py"
+    create_task.write_text(
+        create_task.read_text(encoding="utf-8")
+        + "\nfrom fleet_core.modules.task.infrastructure.clock import SystemClock\n",
+        encoding="utf-8",
+    )
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert "fleet_core.modules.task.application" in completed.stdout
+    assert "fleet_core.modules.task.infrastructure" in completed.stdout
 
 
 def test_shared_cannot_import_business_module(
@@ -378,7 +625,7 @@ def test_unmodified_v02_project_updates_to_module_first(
     if old_ref == "v0.2.1":
         run("uv", "sync", "--locked", cwd=project)
         checked = run("uv", "run", "python", "scripts/check.py", cwd=project)
-        assert "11 passed" in checked.stdout
+        assert GENERATED_TEST_COUNT in checked.stdout
         assert "Contracts: 8 kept, 0 broken" in checked.stdout
 
 
@@ -409,9 +656,14 @@ def test_v02_update_preserves_modified_architecture_files_or_reports_conflict(
     for marker in marked_files.values():
         assert marker in text_after_update
     assert completed.returncode == 0, completed.stderr
-    assert not git(project, "diff", "--name-only", "--diff-filter=U").stdout.strip()
+    unmerged = git(project, "diff", "--name-only", "--diff-filter=U").stdout
+    conflicted = "<<<<<<<" in text_after_update or bool(unmerged.strip())
     check = run("uv", "run", "python", "scripts/check.py", cwd=project, check=False)
-    assert check.returncode == 0, check.stdout + check.stderr
+    if conflicted:
+        assert check.returncode != 0
+        assert "CUSTOM_SERVICE_BEHAVIOR" in text_after_update
+    else:
+        assert check.returncode == 0, check.stdout + check.stderr
 
 
 def test_v02_update_preserves_and_reports_unclassified_cancel_task(
@@ -481,7 +733,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
     update_env["GIT_CONFIG_VALUE_1"] = "template-tests@example.invalid"
     operator_cwd = tmp_path / "operator-cwd"
     operator_cwd.mkdir()
-    run(
+    completed = run(
         COPIER,
         "update",
         "--trust",
@@ -492,6 +744,13 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
         cwd=operator_cwd,
         env=update_env,
     )
+
+    output = completed.stdout + completed.stderr
+    assert 'Template update rendered for "Fleet Planner".' in output
+    assert "Review the Git diff" in output
+    assert ".rej files and conflict markers" in output
+    assert "Run `task check`" in output
+    assert "checks passed" not in output.lower()
 
     assert resolved_template_source(project).samefile(template)
     assert not resolved_template_source(project).samefile(project)
@@ -515,6 +774,232 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
         for line in _text_lines(path)
     )
     run("uv", "sync", "--locked", cwd=project)
+
+
+def test_v03_answers_and_business_changes_update_to_v04(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "business-project"
+    archive = tmp_path / "v0.3.0.tar"
+    git(
+        ROOT,
+        "archive",
+        "--format=tar",
+        "--output",
+        str(archive),
+        "v0.3.0",
+        "copier.yml",
+        "template",
+        "migrations",
+    )
+    template.mkdir()
+    run("tar", "-xf", str(archive), cwd=template)
+    git(template, "init")
+    configure_git(template)
+    git(template, "add", "copier.yml", "template", "migrations")
+    git(template, "commit", "-m", "template v0.3.0")
+    git(template, "tag", "--no-sign", "v0.3.0")
+
+    copy_project(template, project, ref="v0.3.0")
+    commit_generated_project(project, "generated from v0.3.0")
+    models = project / "src/fleet_core/modules/task/domain/models.py"
+    business_marker = "V03_BUSINESS_MARKER = True"
+    models.write_text(
+        models.read_text(encoding="utf-8").replace(
+            "from uuid import UUID\n", f"from uuid import UUID\n\n{business_marker}\n"
+        ),
+        encoding="utf-8",
+    )
+    create_task_marker = "V04_CREATE_TASK_MARKER = True"
+    for relative in (
+        "src/fleet_core/modules/task/application/create_task.py",
+        "src/fleet_core/modules/task/presentation/handlers.py",
+        "src/fleet_core/modules/task/infrastructure/repositories.py",
+    ):
+        path = project / relative
+        path.write_text(
+            path.read_text(encoding="utf-8") + f"\n\n{create_task_marker}\n",
+            encoding="utf-8",
+        )
+    custom_module = project / "src/fleet_core/modules/task/application/business_note.py"
+    custom_module.write_text('BUSINESS_NOTE = "keep"\n', encoding="utf-8")
+    (project / "BUSINESS.md").write_text("Custom business note.\n", encoding="utf-8")
+    answers_path = project / ".copier-answers.yml"
+    answers = copier_answers(project)
+    answers.pop("project_description")
+    answers_path.write_text(yaml.safe_dump(answers, sort_keys=False), encoding="utf-8")
+    commit_generated_project(project, "customize business code and emulate old answers")
+
+    shutil.rmtree(template / "template")
+    shutil.rmtree(template / "migrations")
+    copy_template_tree(template / "template")
+    shutil.copytree(ROOT / "migrations", template / "migrations")
+    shutil.copy2(ROOT / "copier.yml", template / "copier.yml")
+    git(template, "add", "-A")
+    git(template, "commit", "-m", "template v0.4.0")
+    git(template, "tag", "--no-sign", "v0.4.0")
+
+    completed = update_project(project, ref="v0.4.0")
+    output = completed.stdout + completed.stderr
+
+    assert completed.returncode == 0, output
+    assert "migrations/v0_3_0.py" not in output
+    assert business_marker in models.read_text(encoding="utf-8")
+    for relative in (
+        "src/fleet_core/modules/task/application/create_task.py",
+        "src/fleet_core/modules/task/presentation/handlers.py",
+        "src/fleet_core/modules/task/infrastructure/repositories.py",
+    ):
+        assert create_task_marker in (project / relative).read_text(encoding="utf-8")
+    assert 'BUSINESS_NOTE = "keep"' in custom_module.read_text(encoding="utf-8")
+    assert "Custom business note." in (project / "BUSINESS.md").read_text(encoding="utf-8")
+    assert "Framework-agnostic async Python service" in (
+        project / "pyproject.toml"
+    ).read_text(encoding="utf-8")
+    assert "Template update rendered" in output
+    assert not git(project, "diff", "--name-only", "--diff-filter=U").stdout.strip()
+    assert not list(project.rglob("*.rej"))
+    assert TASK is not None
+    checked = run(TASK, "check", cwd=project)
+    assert GENERATED_TEST_COUNT in checked.stdout
+    assert "Contracts: 8 kept, 0 broken" in checked.stdout
+
+
+def test_v03_update_does_not_drop_conflicting_business_files(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "business-project"
+    archive = tmp_path / "v0.3.0.tar"
+    git(
+        ROOT,
+        "archive",
+        "--format=tar",
+        "--output",
+        str(archive),
+        "v0.3.0",
+        "copier.yml",
+        "template",
+        "migrations",
+    )
+    template.mkdir()
+    run("tar", "-xf", str(archive), cwd=template)
+    git(template, "init")
+    configure_git(template)
+    git(template, "add", "copier.yml", "template", "migrations")
+    git(template, "commit", "-m", "template v0.3.0")
+    git(template, "tag", "--no-sign", "v0.3.0")
+    copy_project(template, project, ref="v0.3.0")
+    commit_generated_project(project, "generated from v0.3.0")
+
+    readme = project / "README.md"
+    readme.write_text(
+        readme.read_text(encoding="utf-8").replace(
+            "uv sync --locked\n",
+            "uv sync --locked  # BUSINESS_README_MARKER\n",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    (project / "Taskfile.yml").write_text(
+        'version: "3"\n# USER_TASKFILE_MARKER\n',
+        encoding="utf-8",
+    )
+    commit_generated_project(project, "customize readme and taskfile")
+
+    shutil.rmtree(template / "template")
+    shutil.rmtree(template / "migrations")
+    copy_template_tree(template / "template")
+    shutil.copytree(ROOT / "migrations", template / "migrations")
+    shutil.copy2(ROOT / "copier.yml", template / "copier.yml")
+    git(template, "add", "-A")
+    git(template, "commit", "-m", "template v0.4.0")
+    git(template, "tag", "--no-sign", "v0.4.0")
+
+    completed = update_project(project, ref="v0.4.0")
+    readme_text = readme.read_text(encoding="utf-8")
+    taskfile_text = (project / "Taskfile.yml").read_text(encoding="utf-8")
+
+    assert "BUSINESS_README_MARKER" in readme_text
+    assert "USER_TASKFILE_MARKER" in taskfile_text
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "<<<<<<<" in readme_text
+    assert "<<<<<<<" in taskfile_text
+    check = run("uv", "run", "python", "scripts/check.py", cwd=project, check=False)
+    assert check.returncode != 0
+    assert "Unresolved Git entries" in check.stderr
+    assert "README.md" in check.stderr
+    assert "Taskfile.yml" in check.stderr
+
+
+def test_v02_same_line_edit_is_not_silently_replaced(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "business-project"
+    make_v03_upgrade_repository(template, "v0.2.1")
+    copy_project(template, project, ref="v0.2.1")
+    commit_generated_project(project, "generated from v0.2.1")
+
+    services = project / "src/fleet_core/application/services.py"
+    original = "from fleet_core.domain.models import Task, TaskTitle\n"
+    replacement = (
+        "from fleet_core.domain.models import Task as UserTask, TaskTitle"
+        "  # USER_IMPORT_MARKER\n"
+    )
+    source = services.read_text(encoding="utf-8")
+    assert original in source
+    services.write_text(source.replace(original, replacement, 1), encoding="utf-8")
+    commit_generated_project(project, "customize create task import")
+
+    completed = update_project(project)
+    migrated = project / "src/fleet_core/modules/task/application/create_task.py"
+    migrated_text = migrated.read_text(encoding="utf-8")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert migrated.is_file()
+    assert "USER_IMPORT_MARKER" in migrated_text
+    assert "UserTask" in migrated_text
+    if "<<<<<<<" in migrated_text:
+        check = run("uv", "run", "python", "scripts/check.py", cwd=project, check=False)
+        assert check.returncode != 0
+
+
+def test_generated_gitignore_hides_local_artifacts(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    repo = tmp_path / "ignore-check"
+    repo.mkdir()
+    shutil.copy(generated_project / ".gitignore", repo / ".gitignore")
+    git(repo, "init")
+    for path in (
+        ".venv/lib/python",
+        "src/pkg/__pycache__/mod.pyc",
+        ".pytest_cache/v/cache",
+        ".ruff_cache/CACHEDIR.TAG",
+        ".mypy_cache/missing",
+        "update.rej",
+        "update.orig",
+    ):
+        ignored = git(repo, "check-ignore", "-q", path)
+        assert ignored.returncode == 0
+
+
+def test_subdirectory_template_excludes_caches(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    project = tmp_path / "cache-project"
+    make_template_repository(template)
+    cache = template / "template" / "__pycache__"
+    cache.mkdir()
+    (cache / "junk.pyc").write_bytes(b"not-python")
+    ruff_cache = template / "template" / ".ruff_cache"
+    ruff_cache.mkdir()
+    (ruff_cache / "CACHEDIR.TAG").write_text("cache", encoding="utf-8")
+    git(template, "add", "-f", "template/__pycache__/junk.pyc")
+    git(template, "add", "-f", "template/.ruff_cache/CACHEDIR.TAG")
+    git(template, "commit", "-m", "add caches")
+    git(template, "tag", "--no-sign", "v1.2.0")
+
+    copy_project_with_defaults(template, project, ref="v1.2.0")
+
+    assert not (project / "__pycache__").exists()
+    assert not (project / ".ruff_cache").exists()
+    assert not list(project.rglob("*.pyc"))
 
 
 def _text_lines(path: Path) -> list[str]:

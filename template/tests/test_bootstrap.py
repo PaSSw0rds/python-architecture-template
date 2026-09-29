@@ -14,5 +14,6 @@ async def test_composed_application_runs_create_task_end_to_end() -> None:
         "request-1",
     )
 
-    assert response["status"] == "created"
-    assert len(await application.task_repository.list_tasks()) == 1
+    assert response.status == "created"
+    assert response.task is not None
+    assert response.task.title == "Ship template"

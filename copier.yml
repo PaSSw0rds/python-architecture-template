@@ -1,6 +1,21 @@
 _subdirectory: template
 _answers_file: .copier-answers.yml
 _templates_suffix: ""
+_exclude:
+  - copier.yml
+  - copier.yaml
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .DS_Store
+  - .svn
+  - .ruff_cache
+  - .pytest_cache
+  - .mypy_cache
+  - .venv
+_envops:
+  undefined: jinja2.StrictUndefined
 _tasks:
   - command: uv lock
     when: "{{ _copier_operation in ['copy', 'update'] }}"
@@ -9,25 +24,50 @@ _migrations:
     command:
       - "{{ _copier_python }}"
       - "{{ _copier_conf.src_path }}/migrations/v0_3_0.py"
-      - "{{ package_name }}"
+      - "{{ package_name | default('') }}"
       - "{{ _stage }}"
     when: "{{ _stage in ['before', 'after'] }}"
+_message_after_copy: |
+  Project "{{ project_name }}" was created at {{ _copier_conf.dst_path }}.
+
+  Next steps:
+    cd {{ _copier_conf.dst_path }}
+    task setup
+    task check
+
+  Read AGENTS.md and docs/architecture.md, then start with
+  src/{{ package_name }}/bootstrap.py and the CreateTask use case.
+_message_after_update: |
+  Template update rendered for "{{ project_name }}".
+
+  Review the Git diff, resolve any Copier merge conflicts, and check for
+  .rej files and conflict markers. Run `task check`, then commit the template
+  upgrade only after reviewing the result.
 
 project_name:
   type: str
   help: Human-readable project name
   default: Example Service
+  validator: >-
+    {% if not project_name or project_name != project_name | trim or '\n' in project_name or '\r' in project_name %}
+    Enter a non-empty, single-line project name without leading or trailing whitespace.
+    {% endif %}
 
 package_name:
   type: str
   help: Importable Python package name
   default: "{{ project_name | lower | replace('-', '_') | replace(' ', '_') }}"
   validator: >-
-    {% if not (package_name | regex_search('^[a-z][a-z0-9_]*$')) %}
-    Use a lowercase Python identifier (for example, example_service).
+    {% set python_keywords = ['False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}
+    {% if not (package_name | regex_search('^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$')) or package_name in python_keywords %}
+    Use a lowercase snake_case Python package name that is not a keyword (for example, example_service).
     {% endif %}
 
 project_description:
   type: str
   help: One-line project description
   default: Framework-agnostic async Python service
+  validator: >-
+    {% if not project_description or project_description != project_description | trim or '\n' in project_description or '\r' in project_description %}
+    Enter a non-empty, single-line description without leading or trailing whitespace.
+    {% endif %}

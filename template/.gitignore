@@ -1,0 +1,33 @@
+# Python bytecode and test/tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments and local environments
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Copier update rejects must stay visible to scripts/check.py, not to Git
+*.rej
+*.orig

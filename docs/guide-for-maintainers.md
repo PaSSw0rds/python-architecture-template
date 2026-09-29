@@ -7,19 +7,19 @@ Review the selected immutable template tag and `copier.yml`. For formal project 
 ```bash
 uv tool run copier copy \
   --trust \
-  --vcs-ref v1.0.0 \
+  --vcs-ref v0.4.0 \
   <canonical-template-git-url> \
   destination
 cd destination
-uv sync --locked
-uv run python scripts/check.py
+task setup
+task check
 ```
 
 Replace the URL and tag with the reviewed canonical source and release. Copier records them as `_src_path` and `_commit` in `.copier-answers.yml`; keep that file under version control so future updates resolve the original template instead of the business repository. `--trust` authorizes template-defined unsafe features such as tasks; here it permits the post-generation `uv lock` command, so use it only after reviewing the pinned template version.
 
 ## Upgrade an existing project
 
-Start from a clean, committed business repository. Review the target template tag, then run `uv tool run copier update --trust --vcs-ref vNEXT`. Run `uv run python scripts/check.py`. Resolve all unmerged entries or conflict markers before accepting the update, and review the resulting diff before committing it.
+Start from a clean, committed business repository. Review the target template tag, then run `uv tool run copier update --trust --vcs-ref vNEXT`. Run `task check`. Resolve all unmerged entries, `.rej` files, or conflict markers before accepting the update, and review the resulting diff before committing it. `task check` delegates to `uv run python scripts/check.py`; that script remains the single complete quality-check workflow.
 
 ## Add an Application Service
 
@@ -37,7 +37,9 @@ Write down whether the resource is process-, request-, or operation-scoped and w
 
 ## Change architecture rules
 
-Update the architecture document and ADR first. Modify the root, business-module, and module-internal exhaustive contracts plus any forbidden contracts. Keep positive generated-project checks and negative tests for cross-layer, cross-module, Shared-to-business, and undeclared-top-level imports. A rule change is incomplete unless those tests demonstrate the intended boundaries.
+Update the architecture document and ADR first. Modify the root, business-module, and module-internal exhaustive contracts plus any forbidden contracts. Keep positive generated-project checks and negative tests for cross-layer, cross-module, Shared-to-business, undeclared business modules, and undeclared top-level imports. A rule change is incomplete unless those tests demonstrate the intended boundaries.
+
+Generated projects add a business module by following `template/docs/architecture.md`. Keep that procedure in the generated architecture document.
 
 ## Add to Shared
 
@@ -45,4 +47,7 @@ Do not start in Shared. First identify why the component has no natural business
 
 ## Publish a new template version
 
-Run `uv run pytest`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag. For the v0.3.0 structural change, follow `docs/migrations/v0.3.0.md`; generated projects receive the same migration guide. Test upgrades only in disposable Git repositories.
+Run `task check`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag. For the v0.3.0 structural change, follow `docs/migrations/v0.3.0.md`; generated projects receive the same migration guide. Test upgrades only in disposable Git repositories.
+
+See `docs/copier-guide.md` for Copier-native configuration decisions, validation,
+provenance, trusted execution, and update compatibility.

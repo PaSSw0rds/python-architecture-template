@@ -1,0 +1,17 @@
+version: "3"
+
+tasks:
+  setup:
+    desc: Install and synchronize template-maintenance dependencies
+    cmds:
+      - uv sync --locked
+
+  test:
+    desc: Run the Copier template integration suite
+    cmds:
+      - uv run pytest
+
+  check:
+    desc: Run the complete template-maintenance verification
+    cmds:
+      - task: test

@@ -7,7 +7,12 @@ from {{ package_name }}.modules.task.domain.models import Task
 
 
 class InMemoryTaskRepository:
-    """Process-scoped adapter with atomic uniqueness inside one event loop."""
+    """Process-scoped adapter owned by Bootstrap.
+
+    Concurrent calls are atomic on one event loop. The lock is released on
+    success, conflict, and cancellation. No connection or session is opened.
+    ``list_tasks`` is for tests; it is not part of ``TaskRepository``.
+    """
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
@@ -20,7 +25,11 @@ class InMemoryTaskRepository:
             if index_key in self._title_index:
                 raise TaskTitleNotAvailableError(task.title.value)
             self._title_index.add(index_key)
-            self._tasks[str(task.id)] = task
+            try:
+                self._tasks[str(task.id)] = task
+            except Exception:
+                self._title_index.discard(index_key)
+                raise
 
     async def list_tasks(self) -> tuple[Task, ...]:
         async with self._lock:

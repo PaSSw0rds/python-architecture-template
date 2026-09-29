@@ -1,0 +1,33 @@
+version: "3"
+
+tasks:
+  setup:
+    desc: Install and synchronize project dependencies
+    cmds:
+      - uv sync --locked
+
+  lint:
+    desc: Run Ruff lint and formatting checks
+    cmds:
+      - uv run ruff check .
+      - uv run ruff format --check .
+
+  typecheck:
+    desc: Run strict Pyright type checking
+    cmds:
+      - uv run pyright
+
+  test:
+    desc: Run the pytest suite
+    cmds:
+      - uv run pytest
+
+  architecture:
+    desc: Validate architecture import contracts
+    cmds:
+      - uv run lint-imports
+
+  check:
+    desc: Run the complete project quality check
+    cmds:
+      - uv run python scripts/check.py

@@ -7,7 +7,7 @@ import pytest
 
 from {{ package_name }}.modules.task.application.create_task import CreateTaskService
 from {{ package_name }}.modules.task.application.dto import CreateTaskCommand
-from {{ package_name }}.modules.task.application.errors import TaskAlreadyExistsError
+from {{ package_name }}.modules.task.application.errors import InvalidTaskTitleError, TaskAlreadyExistsError
 from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
 from {{ package_name }}.modules.task.domain.models import Task
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
@@ -38,6 +38,28 @@ async def test_create_task_returns_application_dto() -> None:
     assert result.workspace_id == "workspace-1"
     assert result.title == "Review design"
     assert len(await repository.list_tasks()) == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_title_is_rejected_before_storage() -> None:
+    repository = InMemoryTaskRepository()
+
+    with pytest.raises(InvalidTaskTitleError, match="must not be empty"):
+        await make_service(repository).execute(CreateTaskCommand("workspace-1", "   "))
+
+    assert await repository.list_tasks() == ()
+
+
+@pytest.mark.asyncio
+async def test_same_title_is_allowed_in_another_workspace() -> None:
+    repository = InMemoryTaskRepository()
+    service = make_service(repository)
+    await service.execute(CreateTaskCommand("workspace-1", "Review design"))
+
+    created = await service.execute(CreateTaskCommand("workspace-2", "review DESIGN"))
+
+    assert created.workspace_id == "workspace-2"
+    assert len(await repository.list_tasks()) == 2
 
 
 @pytest.mark.asyncio

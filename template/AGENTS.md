@@ -1,5 +1,13 @@
 # Development constraints
 
+## Copier ownership
+
+This business project is managed by Copier. Keep `.copier-answers.yml` under
+version control and do not casually edit its `_src_path` or `_commit` provenance
+metadata. Template features and template-maintainer policy belong in the template
+repository; business agents should focus on this project's behavior and use
+`task check` for complete validation.
+
 ## Dependencies
 
 - Organize business code under `modules/<business>`; do not return to global layer buckets.
@@ -10,10 +18,10 @@
 - Business modules are mutually independent by default. Record interface ownership and dependency direction in an ADR before allowing cross-module collaboration.
 - Shared is domain-neutral, has responsibility-revealing names, and never imports business modules or their Infrastructure Adapters. Similar code alone does not justify moving it to Shared.
 - Do not create Shared Utils, Helpers, Managers, Common modules, base services, universal exception systems, or speculative resource wrappers.
-- Bootstrap is the only module that assembles all layers.
+- Bootstrap is the only module that assembles all layers. The object it returns exposes use-case handlers. Concrete adapters stay inside Bootstrap.
 - Presentation and Infrastructure never import one another.
 
-Run `uv run lint-imports` after changing package structure. New top-level areas, business modules, and module layers must be added to the architecture decision and exhaustive contracts deliberately. Document why every new Shared component cannot belong to an existing business module.
+Run `task architecture` after changing package structure. New top-level areas, business modules, and module layers must be added to the architecture decision and exhaustive contracts deliberately. The steps for adding a module are in `docs/architecture.md`. Document why every new Shared component cannot belong to an existing business module.
 
 ## Services
 

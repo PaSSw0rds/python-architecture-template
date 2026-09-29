@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from {{ package_name }}.modules.task.domain.models import Task, TaskTitle
+from {{ package_name }}.modules.task.domain.models import InvalidTaskTitle, Task, TaskTitle
 
 from .dto import CreatedTask, CreateTaskCommand
-from .errors import TaskAlreadyExistsError
+from .errors import InvalidTaskTitleError, TaskAlreadyExistsError
 from .ports import Clock, TaskRepository, TaskTitleNotAvailableError
 
 
@@ -19,7 +19,10 @@ class CreateTaskService:
         self._clock = clock
 
     async def execute(self, command: CreateTaskCommand) -> CreatedTask:
-        title = TaskTitle(command.title)
+        try:
+            title = TaskTitle(command.title)
+        except InvalidTaskTitle as error:
+            raise InvalidTaskTitleError(str(error)) from error
         task = Task(
             id=uuid4(),
             workspace_id=command.workspace_id,

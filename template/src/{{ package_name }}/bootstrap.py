@@ -11,10 +11,9 @@ from {{ package_name }}.modules.task.presentation.handlers import CreateTaskHand
 @dataclass(frozen=True, slots=True)
 class Application:
     create_task: CreateTaskHandler
-    task_repository: InMemoryTaskRepository
 
 
 def build_application() -> Application:
     repository = InMemoryTaskRepository()
     service = CreateTaskService(repository, SystemClock())
-    return Application(create_task=CreateTaskHandler(service), task_repository=repository)
+    return Application(create_task=CreateTaskHandler(service))
