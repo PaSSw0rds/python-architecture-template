@@ -35,9 +35,10 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 1.1.0 (candidate; not yet tagged). `v1.0.0` is the
-first supported release baseline; pre-release `v0.x` history is not an update
-source. Projects generated from `v1.0.x` update to v1.1.0 without a migration:
+Current template version: 1.1.0. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.1.0` tag if it does not already exist. `v1.0.0`
+is the first supported release baseline; pre-release `v0.x` history is not an
+update source. Projects generated from `v1.0.x` update to v1.1.0 without a migration:
 the new `persistence` answer defaults to `none`. `vNEXT` means the next reviewed
 tag, not a branch tip.
 

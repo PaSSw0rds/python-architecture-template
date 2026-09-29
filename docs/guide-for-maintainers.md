@@ -60,11 +60,12 @@ Do not start in Shared. First identify why the component has no natural business
 Run `task check` and inspect freshly generated projects for every option value.
 For releases after `v1.0.0`, exercise an upgrade from the previous immutable tags
 in a disposable Git repository; the integration suite does this for `v1.0.0` and
-`v1.0.1` with both `persistence` choices. Update documentation, commit the reviewed template, create an
-immutable semantic-version tag, and push the commit and tag through the normal
-review process. Never move an existing release tag. Test upgrades only in
-disposable Git repositories. Pre-release `v0.x` history is not a supported update
-source.
+`v1.0.1` with both `persistence` choices. Update the version in the root
+`pyproject.toml` and keep the documentation and integration-test release constants
+consistent. After the reviewed commit reaches `main` and CI succeeds, the release
+workflow creates the matching immutable stable tag without rerunning the test
+suite. It never moves an existing release tag. Test upgrades only in disposable
+Git repositories. Pre-release `v0.x` history is not a supported update source.
 
 See `docs/copier-guide.md` for Copier-native configuration decisions, validation,
 provenance, trusted execution, and update compatibility.
