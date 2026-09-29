@@ -21,7 +21,7 @@ TEMPLATE_JUNK = {
     ".venv",
     ".DS_Store",
 }
-GENERATED_TEST_COUNT = "17 passed"
+GENERATED_TEST_COUNT = "18 passed"
 
 
 def run(
@@ -550,11 +550,24 @@ def test_check_script_rejects_conflict_markers(
     shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
     marker = "<" * 7 + " ours\n" + "=" * 7 + "\n" + ">" * 7 + " theirs\n"
     (project / "conflicted.txt").write_text(marker, encoding="utf-8")
+    ignored = project / ".venv" / "cached.txt"
+    ignored.parent.mkdir()
+    ignored.write_text(marker, encoding="utf-8")
 
-    completed = run("uv", "run", "python", "scripts/check.py", cwd=project, check=False)
+    completed = run(
+        "uv",
+        "run",
+        "--no-project",
+        "python",
+        "scripts/check.py",
+        cwd=project,
+        check=False,
+    )
 
     assert completed.returncode != 0
     assert "Conflict markers found" in completed.stderr
+    assert "conflicted.txt" in completed.stderr
+    assert ".venv" not in completed.stderr
 
 
 def test_check_script_rejects_legacy_layers(

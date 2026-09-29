@@ -27,7 +27,7 @@ Run `task architecture` after changing package structure. New top-level areas, b
 
 - Architecture defines boundaries, not mandatory execution paths. Use only the layers and collaborators that a use case actually needs.
 - Name each Application Service after its business use case.
-- Simple business logic may remain in the Application Service when it does not express a reusable domain invariant and has no technical dependency.
+- Simple business logic may remain in the Application Service when it does not express a domain invariant and has no technical dependency.
 - Put rules that naturally belong to an Entity or Value Object there. Add a Domain Service only for a concrete domain rule that does not naturally belong to either.
 - An Application Service does not need a Port or Repository unless it crosses a technical boundary. Without an external dependency, do not create an Infrastructure Adapter.
 - Do not introduce an interface, base class, Service, Manager, Helper, Adapter, wrapper, or layer solely to fill the directory structure. Before adding an abstraction, ask:
@@ -42,5 +42,5 @@ Run `task architecture` after changing package structure. New top-level areas, b
 - ContextVar scopes must reset the token in `finally`.
 - A TaskGroup child owns its database Session/UoW; never share one across tasks.
 - Preserve cancellation propagation.
-- Use AsyncExitStack only in Bootstrap and only when real resources require cleanup.
+- Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.
 - Ports must document lifecycle and atomicity guarantees that Adapters are required to implement.

@@ -1,12 +1,33 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_PARTS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    ".pyright",
+}
 LEGACY_LAYER_DIRS = ("application", "domain", "infrastructure", "presentation")
+
+
+def iter_project_files() -> Iterator[Path]:
+    """Yield project files without descending into VCS, virtualenv, or tool caches."""
+    script = Path(__file__)
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if path != script:
+                yield path
 
 
 def ensure_no_conflicts() -> None:
@@ -22,19 +43,19 @@ def ensure_no_conflicts() -> None:
 
     markers = ("<" * 7, "=" * 7, ">" * 7)
     conflicts: list[str] = []
-    for path in ROOT.rglob("*"):
-        if not path.is_file() or path == Path(__file__) or SKIP_PARTS.intersection(path.parts):
-            continue
+    rejected: list[str] = []
+    for path in iter_project_files():
+        relative = str(path.relative_to(ROOT))
+        if path.suffix == ".rej":
+            rejected.append(relative)
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
         except UnicodeDecodeError:
             continue
         if any(line.startswith(markers) for line in lines):
-            conflicts.append(str(path.relative_to(ROOT)))
+            conflicts.append(relative)
     if conflicts:
         raise SystemExit("Conflict markers found in: " + ", ".join(conflicts))
-
-    rejected = [str(path.relative_to(ROOT)) for path in ROOT.rglob("*.rej")]
     if rejected:
         raise SystemExit("Rejected patch files found: " + ", ".join(sorted(rejected)))
 

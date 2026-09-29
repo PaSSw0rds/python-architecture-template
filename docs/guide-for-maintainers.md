@@ -33,7 +33,7 @@ Add this pair only when the use case crosses a real technical boundary such as a
 
 ## Add an asynchronous resource
 
-Write down whether the resource is process-, request-, or operation-scoped and who closes it. Use an async context manager for request/operation resources. Bootstrap may use AsyncExitStack when it truly aggregates several acquired resources. Each TaskGroup child must acquire a distinct database Session/UoW, and cancellation must close it normally.
+Write down whether the resource is process-, request-, or operation-scoped and who closes it. Use an async context manager for request/operation resources. Use AsyncExitStack only when managing real resources that require coordinated cleanup, and place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources. An Infrastructure Adapter may use AsyncExitStack for temporary resources it owns during one operation. Each TaskGroup child must acquire a distinct database Session/UoW, and cancellation must close it normally.
 
 ## Change architecture rules
 

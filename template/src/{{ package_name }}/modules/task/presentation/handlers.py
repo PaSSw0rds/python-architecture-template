@@ -33,6 +33,12 @@ class CreateTaskHandler:
         self._service = service
 
     async def handle(self, payload: dict[str, str], request_id: str) -> CreateTaskResponse:
+        """Map one CreateTask request to a caller-facing response.
+
+        ``payload`` must contain ``workspace_id`` and ``title``. A missing key
+        raises KeyError. That is a caller-contract failure, not a response
+        status. The request ContextVar is reset before the exception propagates.
+        """
         token = _request_id.set(request_id)
         try:
             command = CreateTaskCommand(

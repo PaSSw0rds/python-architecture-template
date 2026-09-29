@@ -76,6 +76,16 @@ async def test_handler_maps_invalid_title_to_response() -> None:
 
 
 @pytest.mark.asyncio
+async def test_missing_payload_field_raises_and_restores_context() -> None:
+    handler = handler_for(InMemoryTaskRepository())
+
+    with pytest.raises(KeyError, match="title"):
+        await handler.handle({"workspace_id": "workspace-1"}, "request-missing")
+
+    assert current_request_id() is None
+
+
+@pytest.mark.asyncio
 async def test_context_is_restored_after_cancellation() -> None:
     repository = BlockingRepository()
     handler = handler_for(repository)

@@ -8,7 +8,7 @@ The template runs `uv lock` after rendering, so Copier must be allowed to run tr
 
 ```bash
 uv tool run copier copy --trust --vcs-ref v1.0.0 \
-  https://example.com/your-org/python-architecture-template.git my-service
+  https://github.com/PaSSw0rds/python-architecture-template.git my-service
 cd my-service
 task setup
 task check
