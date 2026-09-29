@@ -3,7 +3,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 from {{ package_name }}.domain.models import Task, TaskTitle
-from {{ package_name }}.domain.services import TaskTitleConflictService
 
 from .dto import CreatedTask, CreateTaskCommand
 from .errors import TaskAlreadyExistsError
@@ -15,11 +14,9 @@ class CreateTaskService:
         self,
         repository: TaskRepository,
         clock: Clock,
-        title_conflicts: TaskTitleConflictService,
     ) -> None:
         self._repository = repository
         self._clock = clock
-        self._title_conflicts = title_conflicts
 
     async def execute(self, command: CreateTaskCommand) -> CreatedTask:
         title = TaskTitle(command.title)
@@ -29,7 +26,7 @@ class CreateTaskService:
             title=title,
             created_at=self._clock.now(),
         )
-        key = self._title_conflicts.uniqueness_key(title)
+        key = title.uniqueness_key()
         try:
             await self._repository.create_if_title_available(task, key)
         except TaskTitleNotAvailableError as error:

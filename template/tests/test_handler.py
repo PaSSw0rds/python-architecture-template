@@ -7,7 +7,6 @@ import pytest
 
 from {{ package_name }}.application.services import CreateTaskService
 from {{ package_name }}.domain.models import Task
-from {{ package_name }}.domain.services import TaskTitleConflictService
 from {{ package_name }}.infrastructure.repositories import InMemoryTaskRepository
 from {{ package_name }}.presentation.handlers import (
     CreateTaskHandler,
@@ -31,7 +30,7 @@ class BlockingRepository:
 
 
 def handler_for(repository: InMemoryTaskRepository | BlockingRepository) -> CreateTaskHandler:
-    service = CreateTaskService(repository, FixedClock(), TaskTitleConflictService())
+    service = CreateTaskService(repository, FixedClock())
     return CreateTaskHandler(service)
 
 

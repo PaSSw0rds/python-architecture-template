@@ -13,11 +13,17 @@ Run `uv run lint-imports` after changing package structure. New top-level packag
 
 ## Services
 
+- Architecture defines boundaries, not mandatory execution paths. Use only the layers and collaborators that a use case actually needs.
 - Name each Application Service after its business use case.
-- A Domain Service must implement a concrete, explainable domain rule.
-- Before adding a service, check whether an existing service already owns the responsibility.
-- Do not create generic Manager, Helper, BaseService, or God Service abstractions.
-- Do not introduce an interface, base class, wrapper, or layer that has no real behavior, caller, or lifecycle purpose.
+- Simple business logic may remain in the Application Service when it does not express a reusable domain invariant and has no technical dependency.
+- Put rules that naturally belong to an Entity or Value Object there. Add a Domain Service only for a concrete domain rule that does not naturally belong to either.
+- An Application Service does not need a Port or Repository unless it crosses a technical boundary. Without an external dependency, do not create an Infrastructure Adapter.
+- Do not introduce an interface, base class, Service, Manager, Helper, Adapter, wrapper, or layer solely to fill the directory structure. Before adding an abstraction, ask:
+  1. Does it have one independent, explicit responsibility?
+  2. Does a real business rule, technical boundary, resource lifecycle, or reuse need require it?
+  3. Would merging it into its caller make the code less maintainable?
+  4. Does an existing component already own the responsibility?
+- Do not use these rules to accumulate distinct invariants or complex workflows in an Application Service. Move behavior to the appropriate Domain object or focused collaborator when its responsibility becomes independently meaningful.
 
 ## Async resources
 
@@ -26,4 +32,3 @@ Run `uv run lint-imports` after changing package structure. New top-level packag
 - Preserve cancellation propagation.
 - Use AsyncExitStack only in Bootstrap and only when real resources require cleanup.
 - Ports must document lifecycle and atomicity guarantees that Adapters are required to implement.
-

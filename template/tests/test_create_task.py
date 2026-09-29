@@ -10,7 +10,6 @@ from {{ package_name }}.application.errors import TaskAlreadyExistsError
 from {{ package_name }}.application.ports import TaskTitleNotAvailableError
 from {{ package_name }}.application.services import CreateTaskService
 from {{ package_name }}.domain.models import Task
-from {{ package_name }}.domain.services import TaskTitleConflictService
 from {{ package_name }}.infrastructure.repositories import InMemoryTaskRepository
 
 
@@ -26,7 +25,7 @@ class FailingRepository:
 
 
 def make_service(repository: InMemoryTaskRepository | FailingRepository) -> CreateTaskService:
-    return CreateTaskService(repository, FixedClock(), TaskTitleConflictService())
+    return CreateTaskService(repository, FixedClock())
 
 
 @pytest.mark.asyncio

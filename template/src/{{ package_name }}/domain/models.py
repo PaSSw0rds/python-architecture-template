@@ -21,6 +21,10 @@ class TaskTitle:
             raise InvalidTaskTitle("Task title must not exceed 100 characters")
         object.__setattr__(self, "value", normalized)
 
+    def uniqueness_key(self) -> str:
+        """Return the domain key used to compare titles for conflicts."""
+        return self.value.casefold()
+
 
 @dataclass(frozen=True, slots=True)
 class Task:

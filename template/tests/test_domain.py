@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from {{ package_name }}.domain.models import InvalidTaskTitle, TaskTitle
-from {{ package_name }}.domain.services import TaskTitleConflictService
 
 
 def test_task_title_normalizes_whitespace() -> None:
@@ -15,9 +14,7 @@ def test_task_title_rejects_empty_value() -> None:
         TaskTitle("   ")
 
 
-def test_conflict_service_uses_case_insensitive_normalized_key() -> None:
-    service = TaskTitleConflictService()
-
-    assert service.uniqueness_key(TaskTitle("Review Design")) == service.uniqueness_key(
-        TaskTitle("review design")
+def test_task_title_uses_case_insensitive_normalized_conflict_key() -> None:
+    assert (
+        TaskTitle("Review Design").uniqueness_key() == TaskTitle("review design").uniqueness_key()
     )

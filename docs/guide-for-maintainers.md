@@ -19,11 +19,13 @@ Start from a clean, committed business repository. Review the target template ta
 
 ## Add an Application Service
 
-Name it for one use case, place it under `application/services`, and give it only the Ports and Domain collaborators required by that use case. Reuse an existing service when it already owns the behavior. Add service tests before wiring it in Bootstrap and exposing it through Presentation.
+Name it for one use case, place it under `application/services`, and give it only the collaborators that use case actually requires. Simple logic may stay in the Application Service. Prefer an Entity or Value Object for rules it naturally owns; add a Domain Service only for a meaningful rule with no such owner. Reuse an existing component when its responsibility matches. Do not add a Port, Repository, Adapter, interface, base class, Service, Manager, or Helper merely to complete a four-layer path.
+
+Before extracting anything, ask whether it has an independent responsibility, represents a real business rule, technical boundary, resource lifecycle, or reuse need, and whether merging it into the caller would actually reduce maintainability. If complexity grows into distinct invariants or workflows, move them to the correct focused owner instead of leaving them in the Application Service. Add service tests before wiring any required dependencies in Bootstrap and exposing the use case through Presentation.
 
 ## Add a Port and Adapter
 
-Define the smallest behavior-oriented Protocol under `application/ports`. Put the implementation under `infrastructure`. The Adapter may import its Port and Domain types; Application must never import the Adapter. Wire the concrete implementation only in Bootstrap. State atomicity, ordering, error, and lifecycle guarantees in the Port contract.
+Add this pair only when the use case crosses a real technical boundary such as a database, external service, clock, or message broker. Define the smallest behavior-oriented Protocol under `application/ports` and put its implementation under `infrastructure`. The Adapter may import its Port and Domain types; Application must never import the Adapter. Wire the concrete implementation only in Bootstrap. State atomicity, ordering, error, and lifecycle guarantees in the Port contract. A use case with no external technical dependency needs neither a Port nor an Adapter.
 
 ## Add an asynchronous resource
 
@@ -36,4 +38,3 @@ Update the architecture document and ADR first. Modify both the exhaustive conta
 ## Publish a new template version
 
 Run `uv run pytest`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag.
-
