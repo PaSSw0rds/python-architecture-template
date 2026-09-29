@@ -19,14 +19,6 @@ _envops:
 _tasks:
   - command: uv lock
     when: "{{ _copier_operation in ['copy', 'update'] }}"
-_migrations:
-  - version: 0.3.0
-    command:
-      - "{{ _copier_python }}"
-      - "{{ _copier_conf.src_path }}/migrations/v0_3_0.py"
-      - "{{ package_name | default('') }}"
-      - "{{ _stage }}"
-    when: "{{ _stage in ['before', 'after'] }}"
 _message_after_copy: |
   Project "{{ project_name }}" was created at {{ _copier_conf.dst_path }}.
 

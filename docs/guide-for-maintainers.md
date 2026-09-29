@@ -7,7 +7,7 @@ Review the selected immutable template tag and `copier.yml`. For formal project 
 ```bash
 uv tool run copier copy \
   --trust \
-  --vcs-ref v0.4.0 \
+  --vcs-ref v1.0.0 \
   <canonical-template-git-url> \
   destination
 cd destination
@@ -47,7 +47,13 @@ Do not start in Shared. First identify why the component has no natural business
 
 ## Publish a new template version
 
-Run `task check`, inspect a freshly generated project, and exercise an upgrade from the previous tag in a disposable Git repository. Update documentation, commit the reviewed template, create an immutable semantic-version tag, and push the commit and tag through the normal review process. Never move an existing release tag. For the v0.3.0 structural change, follow `docs/migrations/v0.3.0.md`; generated projects receive the same migration guide. Test upgrades only in disposable Git repositories.
+Run `task check` and inspect a freshly generated project. For releases after
+`v1.0.0`, exercise an upgrade from the previous immutable tag in a disposable Git
+repository. Update documentation, commit the reviewed template, create an
+immutable semantic-version tag, and push the commit and tag through the normal
+review process. Never move an existing release tag. Test upgrades only in
+disposable Git repositories. Pre-release `v0.x` history is not a supported update
+source.
 
 See `docs/copier-guide.md` for Copier-native configuration decisions, validation,
 provenance, trusted execution, and update compatibility.

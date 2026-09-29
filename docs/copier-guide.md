@@ -57,7 +57,7 @@ values to point at the generated project.
 Create production projects from a reviewed immutable Git tag:
 
 ```bash
-uv tool run copier copy --trust --vcs-ref v0.4.0 TEMPLATE_URL destination
+uv tool run copier copy --trust --vcs-ref v1.0.0 TEMPLATE_URL destination
 ```
 
 Upgrade a clean, committed project with a reviewed newer tag:
@@ -78,3 +78,6 @@ real Copier CLI, and exercise an update from the previous release while preservi
 a committed business change. In the generated project run `task --list`,
 `task setup`, and `task check`. Confirm provenance, lifecycle messages, strict
 undefined failures, validators, Git diff, conflict markers, and `.rej` files.
+
+Version `v1.0.0` is the first supported release baseline. Do not use pre-release
+`v0.x` commits or tags as Copier update sources.

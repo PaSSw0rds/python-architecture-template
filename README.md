@@ -7,7 +7,7 @@ A Copier template for framework-agnostic, async-first Python services using Clea
 The template runs `uv lock` after rendering, so Copier must be allowed to run trusted template tasks:
 
 ```bash
-uv tool run copier copy --trust --vcs-ref v0.4.0 \
+uv tool run copier copy --trust --vcs-ref v1.0.0 \
   https://example.com/your-org/python-architecture-template.git my-service
 cd my-service
 task setup
@@ -27,7 +27,10 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 0.4.0. Create projects from that immutable tag after it is published. `vNEXT` means the next reviewed tag, not a branch tip.
+Current template version: 1.0.0. This is the first supported release baseline;
+pre-release `v0.x` history is not an update source. Create projects from the
+immutable `v1.0.0` tag after it is published. `vNEXT` means the next reviewed
+tag, not a branch tip.
 
 See [the architecture](docs/architecture.md), [maintainer guide](docs/guide-for-maintainers.md), [Copier guide](docs/copier-guide.md), and [AGENTS.md](AGENTS.md). Template-maintenance rules live in the root `AGENTS.md`. Generated projects receive their own business-development `AGENTS.md`.
 
