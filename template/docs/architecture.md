@@ -3,7 +3,9 @@
 Business ownership comes first. Dependencies point inward inside each module:
 
 ```text
-bootstrap -> modules/<business>/presentation -> application -> domain
+bootstrap -> settings
+          -> modules/<business>/config
+          -> modules/<business>/presentation -> application -> domain
           -> modules/<business>/infrastructure -> application -> domain
           -> shared
 ```
@@ -34,10 +36,38 @@ Import Linter applies three levels of control: the package root exhaustively dec
 
 1. Create `src/<package>/modules/<name>/` and only the layer packages that module needs.
 2. In `pyproject.toml`, add `<name>` to the exhaustive `modules` layers contract. Add a module-internal layers contract when that module has more than one layer.
-3. Put use-case code in that module. Add a Port and an Infrastructure Adapter only when the use case crosses a technical boundary such as storage, time, or a network service. Wire the concrete Adapter only in `bootstrap.py`.
-4. Run `task architecture`, then `task check`.
+3. If the module has its own settings, add `modules/<name>/config.py`, declare `config` in its layer contract, and mount it on `AppSettings` in `bootstrap.py`.
+4. Put use-case code in that module. Add a Port and an Infrastructure Adapter only when the use case crosses a technical boundary such as storage, time, or a network service. Wire the concrete Adapter only in `bootstrap.py`.
+5. Run `task architecture`, then `task check`.
 
 Do not import another business module. Do not put the new code in `shared` unless it is domain-neutral and has no natural business owner.
+
+## Configuration
+
+Configuration has three places, each with one responsibility:
+
+- `settings.py` holds global settings only: values that are genuinely application-wide, such as `environment`, `log_level`{% if persistence == 'sqlalchemy' %}, and `database` (the engine is shared by every module){% endif %}.
+- `modules/<name>/config.py` holds settings owned by one module, as a plain Pydantic model. Create it only when the module has a real setting, and add `config` to that module's layer contract between `presentation | infrastructure` and `application`. Domain and Application never import it; they receive plain values through constructors.
+- `bootstrap.py` defines `AppSettings(BaseSettings)`, the only loader. Global fields are flat (`{{ package_name | upper }}_LOG_LEVEL`); each module config is a nested field (`{{ package_name | upper }}_TASK__LOG_LEVEL`).
+
+Sources apply in pydantic-settings order: init arguments, environment variables, `.env`, defaults. Module-over-global precedence is written per field in Bootstrap, as `task_log_level` does; there is no generic merge. `environment`{% if persistence == 'sqlalchemy' %} and `database`{% endif %} are global only. Bootstrap loads settings once and injects values; there is no settings singleton, and no code outside Bootstrap imports `pydantic_settings`. Copy `.env.example` to `.env` for local work; never commit `.env`, and inject production secrets through the environment.
+
+Presentation parses and serializes caller data with Pydantic schemas (`presentation/schemas.py`). Invalid payloads become an `invalid` response. Domain and Application stay free of Pydantic.
+{%- if persistence == 'sqlalchemy' %}
+
+## Persistence
+
+`modules/task/infrastructure/orm.py` defines the Task-owned declarative base and `TaskRecord`; `sqlalchemy_repository.py` implements `TaskRepository` with SQLAlchemy `AsyncSession`. A new module defines its own base and metadata instead of sharing one.
+
+- Bootstrap's `open_application` creates the `AsyncEngine`, builds an `async_sessionmaker`, and disposes the engine on exit, including errors and cancellation.
+- Each repository call opens its own session and transaction and closes it before returning. Sessions are never shared across concurrent tasks. A call cancelled while its commit is in flight may still have stored the task; the write is always all-or-nothing.
+- The unique constraint on `(workspace_id, title_key)` performs the atomic reservation. `IntegrityError` is classified by reading committed state in a new session.
+- SQLAlchemy stays in Infrastructure and Bootstrap; Import Linter forbids it in Domain, Application, and Presentation.
+
+The default URL uses aiosqlite so tests need no external service. To use another database, install its async driver (for example `uv add asyncpg` for `postgresql+asyncpg://...`, or `aiomysql` for `mysql+aiomysql://...`) and change `{{ package_name | upper }}_DATABASE__URL`. Known dialect differences: SQLite serializes writers while PostgreSQL and MySQL lock rows, so concurrency must be verified on the target database; MySQL applies a binary collation to `title_key` so the Domain key alone decides uniqueness; timestamps are stored as UTC and returned timezone-aware. Set `TEST_DATABASE_URL` to run the repository tests against a disposable external database.
+
+`database.create_schema` creates tables for development and tests only and is rejected when `environment=production`. Manage production schemas with Alembic (or an equivalent migration tool) as a separate, reviewed step; migrations are not part of this template.
+{%- endif %}
 
 ## Shared Kernel
 
@@ -45,4 +75,4 @@ Do not import another business module. Do not put the new code in `shared` unles
 
 Do not add generic `utils`, `helpers`, `managers`, `common`, base services, universal exceptions, or speculative lifecycle wrappers. Every Shared component must have a responsibility-revealing name, must not depend on a business module or its Infrastructure Adapter, and must be documented with the reason it cannot belong to an existing module. The empty package establishes the controlled boundary; it does not justify adding abstractions before a real requirement exists.
 
-Domain stays synchronous. ContextVar values are reset with their tokens in `finally`. CreateTask's repository is process-scoped and owned by Bootstrap. That use case is one atomic call and does not open a connection or session, so Bootstrap does not wrap it in AsyncExitStack or TaskGroup. TaskGroup children acquire distinct database sessions and preserve cancellation propagation. Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.
+Domain stays synchronous. ContextVar values are reset with their tokens in `finally`. CreateTask's repository is process-scoped and owned by Bootstrap. That use case is one atomic call and leaves no connection or session for its caller to close, so Bootstrap does not wrap it in AsyncExitStack or TaskGroup. TaskGroup children acquire distinct database sessions and preserve cancellation propagation. Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.

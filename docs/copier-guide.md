@@ -21,6 +21,27 @@ root; generated `AGENTS.md` contains only business-development rules.
 - **When** conditionally asks a question. Use it only when the answer is genuinely
   irrelevant in the other branch, and provide deterministic defaults where needed.
 
+## Optional features
+
+`persistence` (`none` | `sqlalchemy`, default `none`) is the first optional
+feature. Keep optional behavior on native mechanisms:
+
+- **Conditional files** use a Jinja expression as the whole file name, for example
+  `{% if persistence == 'sqlalchemy' %}orm.py{% endif %}`.
+  Copier skips any path whose rendered part is empty.
+- **Conditional content** (dependencies, import contracts, Bootstrap wiring) uses
+  `{%- if persistence == 'sqlalchemy' %}` blocks. Check both
+  variants with `ruff format --check`; whitespace control easily removes a blank
+  line that import sorting requires.
+- **New answers on update** need no migration. A project generated from v1.0.x has
+  no `persistence` answer; `copier update --defaults` records the default, an
+  interactive update prompts, and `-d persistence=sqlalchemy` switches the
+  project to the SQLAlchemy stack during the update. `StrictUndefined` stays on:
+  every new question must have a deterministic default.
+
+The integration suite renders both variants and runs a real update from each
+released tag to the working tree for both choices.
+
 Use `_tasks` for commands that follow normal copy or update rendering. Use
 `_migrations` only for version-bound before/after transformations needed to move an
 existing generated project between released template shapes. Both execute trusted
@@ -80,4 +101,6 @@ a committed business change. In the generated project run `task --list`,
 undefined failures, validators, Git diff, conflict markers, and `.rej` files.
 
 Version `v1.0.0` is the first supported release baseline. Do not use pre-release
-`v0.x` commits or tags as Copier update sources.
+`v0.x` commits or tags as Copier update sources. The update tests archive the real
+`v1.0.0` and `v1.0.1` tags from this repository, so a checkout used for
+verification (including CI) must fetch tags.

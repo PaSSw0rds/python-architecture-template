@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime
 
 import pytest
@@ -10,9 +11,9 @@ from {{ package_name }}.modules.task.domain.models import Task
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
 from {{ package_name }}.modules.task.presentation.handlers import (
     CreateTaskHandler,
-    CreateTaskResponse,
     current_request_id,
 )
+from {{ package_name }}.modules.task.presentation.schemas import CreateTaskResponse
 
 
 class FixedClock:
@@ -76,13 +77,55 @@ async def test_handler_maps_invalid_title_to_response() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_payload_field_raises_and_restores_context() -> None:
+async def test_created_response_serializes_to_json_types() -> None:
     handler = handler_for(InMemoryTaskRepository())
 
-    with pytest.raises(KeyError, match="title"):
-        await handler.handle({"workspace_id": "workspace-1"}, "request-missing")
+    created = await handler.handle(
+        {"workspace_id": "workspace-1", "title": "  Review   design "}, "request-json"
+    )
+    body = created.model_dump(mode="json")
 
+    assert body["status"] == "created"
+    assert body["task"]["title"] == "Review design"
+    assert body["task"]["created_at"] == "2026-01-02T00:00:00Z"
+    assert body["detail"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "expected_detail"),
+    [
+        ({"workspace_id": "workspace-1"}, "title: Field required"),
+        ({"workspace_id": "", "title": "Title"}, "workspace_id: String should have at least 1"),
+        ({"workspace_id": "w" * 65, "title": "Title"}, "workspace_id: String should have at most"),
+        ({"workspace_id": 1, "title": "Title"}, "workspace_id: Input should be a valid string"),
+        ({"workspace_id": "workspace-1", "title": "Title", "owner": "x"}, "owner: Extra inputs"),
+    ],
+)
+async def test_invalid_payload_maps_to_invalid_response(
+    payload: dict[str, object], expected_detail: str
+) -> None:
+    repository = InMemoryTaskRepository()
+    handler = handler_for(repository)
+
+    response = await handler.handle(payload, "request-invalid-payload")
+
+    assert response.status == "invalid"
+    assert response.detail is not None
+    assert expected_detail in response.detail
+    assert await repository.list_tasks() == ()
     assert current_request_id() is None
+
+
+@pytest.mark.asyncio
+async def test_handler_logs_outcome_with_request_id(caplog: pytest.LogCaptureFixture) -> None:
+    handler = handler_for(InMemoryTaskRepository())
+
+    with caplog.at_level(logging.INFO, logger="{{ package_name }}.modules.task"):
+        await handler.handle({"workspace_id": "workspace-1", "title": "Title"}, "request-log")
+
+    assert "request-log" in caplog.text
+    assert "created" in caplog.text
 
 
 @pytest.mark.asyncio

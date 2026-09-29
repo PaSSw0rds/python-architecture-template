@@ -7,7 +7,10 @@ import pytest
 
 from {{ package_name }}.modules.task.application.create_task import CreateTaskService
 from {{ package_name }}.modules.task.application.dto import CreateTaskCommand
-from {{ package_name }}.modules.task.application.errors import InvalidTaskTitleError, TaskAlreadyExistsError
+from {{ package_name }}.modules.task.application.errors import (
+    InvalidTaskTitleError,
+    TaskAlreadyExistsError,
+)
 from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
 from {{ package_name }}.modules.task.domain.models import Task
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository

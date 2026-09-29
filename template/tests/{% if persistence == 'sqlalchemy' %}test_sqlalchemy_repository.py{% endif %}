@@ -1,0 +1,157 @@
+"""SQLAlchemy-specific guarantees beyond the shared repository contract."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.pool import QueuePool
+
+from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
+from {{ package_name }}.modules.task.domain.models import Task, TaskTitle
+from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
+    SqlAlchemyTaskRepository,
+)
+
+
+def make_task(title: str, workspace_id: str = "workspace-1") -> Task:
+    return Task(
+        id=uuid4(),
+        workspace_id=workspace_id,
+        title=TaskTitle(title),
+        created_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+
+
+def key(task: Task) -> str:
+    return task.title.uniqueness_key()
+
+
+class RecordingSession(AsyncSession):
+    opened: list[RecordingSession] = []
+    closed: list[RecordingSession] = []
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        RecordingSession.opened.append(self)
+
+    async def close(self) -> None:
+        RecordingSession.closed.append(self)
+        await super().close()
+
+
+def checked_out(engine: AsyncEngine) -> int:
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+    return pool.checkedout()
+
+
+def repository_for(engine: AsyncEngine) -> SqlAlchemyTaskRepository:
+    return SqlAlchemyTaskRepository(async_sessionmaker(engine, expire_on_commit=False))
+
+
+@pytest.mark.asyncio
+async def test_non_title_integrity_error_rolls_back_and_propagates(engine: AsyncEngine) -> None:
+    repository = repository_for(engine)
+    first = make_task("First")
+    await repository.create_if_title_available(first, key(first))
+    same_id = replace(make_task("Second"), id=first.id)
+
+    with pytest.raises(IntegrityError):
+        await repository.create_if_title_available(same_id, key(same_id))
+
+    assert await repository.list_tasks() == (first,)
+    second = make_task("Second")
+    await repository.create_if_title_available(second, key(second))
+    assert set(await repository.list_tasks()) == {first, second}
+
+
+@pytest.mark.asyncio
+async def test_timestamps_round_trip_as_aware_utc(engine: AsyncEngine) -> None:
+    repository = repository_for(engine)
+    task = make_task("Timestamp")
+
+    await repository.create_if_title_available(task, key(task))
+
+    (stored,) = await repository.list_tasks()
+    assert stored.created_at == task.created_at
+    assert stored.created_at.tzinfo is UTC
+
+
+@pytest.mark.asyncio
+async def test_connections_return_to_the_pool_after_every_outcome(engine: AsyncEngine) -> None:
+    repository = repository_for(engine)
+    task = make_task("Pooled")
+
+    await repository.create_if_title_available(task, key(task))
+    assert checked_out(engine) == 0
+
+    with pytest.raises(TaskTitleNotAvailableError):
+        duplicate = make_task("pooled")
+        await repository.create_if_title_available(duplicate, key(duplicate))
+    assert checked_out(engine) == 0
+
+    with pytest.raises(IntegrityError):
+        clash = replace(make_task("Other"), id=task.id)
+        await repository.create_if_title_available(clash, key(clash))
+    assert checked_out(engine) == 0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_calls_use_distinct_sessions_that_all_close(engine: AsyncEngine) -> None:
+    RecordingSession.opened.clear()
+    RecordingSession.closed.clear()
+    repository = SqlAlchemyTaskRepository(
+        async_sessionmaker(engine, class_=RecordingSession, expire_on_commit=False)
+    )
+
+    async with asyncio.TaskGroup() as group:
+        for index in range(5):
+            task = make_task(f"Task {index}")
+            group.create_task(repository.create_if_title_available(task, key(task)))
+
+    assert len(RecordingSession.opened) == 5
+    assert len({id(session) for session in RecordingSession.opened}) == 5
+    assert {id(session) for session in RecordingSession.closed} == {
+        id(session) for session in RecordingSession.opened
+    }
+    assert checked_out(engine) == 0
+
+
+@pytest.mark.asyncio
+async def test_cancellation_propagates_releases_connections_and_writes_whole_tasks(
+    engine: AsyncEngine,
+) -> None:
+    repository = repository_for(engine)
+    attempted: list[Task] = []
+    completed: list[Task] = []
+
+    for yields in range(12):
+        task = make_task(f"Cancelled {yields}")
+        attempted.append(task)
+        attempt = asyncio.create_task(repository.create_if_title_available(task, key(task)))
+        for _ in range(yields):
+            await asyncio.sleep(0)
+        attempt.cancel()
+        try:
+            await attempt
+        except asyncio.CancelledError:
+            pass
+        else:
+            completed.append(task)
+        await asyncio.sleep(0.01)
+        assert checked_out(engine) == 0
+
+    stored = set(await repository.list_tasks())
+    assert attempted[0] not in stored
+    assert stored <= set(attempted)
+    assert set(completed) <= stored
+    retry = attempted[0]
+    await repository.create_if_title_available(retry, key(retry))
+    assert retry in set(await repository.list_tasks())

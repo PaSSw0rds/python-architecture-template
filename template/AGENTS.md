@@ -23,6 +23,14 @@ repository; business agents should focus on this project's behavior and use
 
 Run `task architecture` after changing package structure. New top-level areas, business modules, and module layers must be added to the architecture decision and exhaustive contracts deliberately. The steps for adding a module are in `docs/architecture.md`. Document why every new Shared component cannot belong to an existing business module.
 
+## Configuration
+
+- Put a setting in top-level `settings.py` only when it is application-wide. Put module-owned settings in `modules/<name>/config.py` as a plain Pydantic model, and declare the `config` layer in that module's contract when you create it.
+- Bootstrap's `AppSettings` is the only `BaseSettings` class and the only place that reads the environment. Do not import `pydantic_settings` or `settings` from business modules, and do not add a settings singleton or `get_settings()`.
+- Inject plain values or config models from Bootstrap. Domain and Application receive plain values only.
+- Write module-over-global precedence explicitly per field in Bootstrap; do not deep-merge settings.
+- Keep Pydantic in Presentation schemas, settings, and module config. Domain and Application stay free of Pydantic{% if persistence == 'sqlalchemy' %} and SQLAlchemy{% endif %}.
+
 ## Services
 
 - Architecture defines boundaries, not mandatory execution paths. Use only the layers and collaborators that a use case actually needs.

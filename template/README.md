@@ -30,8 +30,20 @@ task check
 - `modules/<business>/application`: use cases, DTOs, errors, and Protocol Ports.
 - `modules/<business>/infrastructure`: concrete technical Adapters.
 - `modules/<business>/presentation`: framework-independent input/output mapping.
+- `modules/<business>/config.py`: settings owned by one module, created only when needed.
 - `shared`: a deliberately small, domain-neutral Shared Kernel; it is not a utilities directory.
-- `bootstrap.py`: the sole composition root.
+- `settings.py`: global, application-wide settings.
+- `bootstrap.py`: the sole composition root and the only settings loader.
+
+## Configuration
+
+Settings load from `{{ package_name | upper }}_*` environment variables and an optional `.env` file. Copy `.env.example` to `.env` for local development; never commit `.env`. Global settings are flat (`{{ package_name | upper }}_ENVIRONMENT`), module settings are nested (`{{ package_name | upper }}_TASK__LOG_LEVEL`).
+{%- if persistence == 'sqlalchemy' %}
+
+## Persistence
+
+This project uses SQLAlchemy 2.x with `AsyncSession`; the default database URL uses aiosqlite. Open the application with `async with open_application() as application:` so the engine is disposed on exit. Set `{{ package_name | upper }}_DATABASE__URL` to change databases (install the matching async driver). Production schema migrations are not included; manage them with Alembic. See `docs/architecture.md`.
+{%- endif %}
 
 A business module creates only the layers it actually needs. See `docs/architecture.md` and `AGENTS.md` before adding behavior or shared code.
 

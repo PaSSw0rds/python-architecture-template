@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
+from {{ package_name }}.modules.task.domain.models import Task, TaskTitle
+
+from .orm import TaskRecord
+
+
+class SqlAlchemyTaskRepository:
+    """TaskRepository adapter backed by SQLAlchemy ``AsyncSession``.
+
+    Bootstrap owns the engine and passes a session factory. Every call opens its
+    own session and transaction and closes both before returning, including on
+    conflict, failure, and cancellation, so concurrent tasks never share a
+    session. The unique constraint on ``(workspace_id, title_key)`` makes the
+    reservation and the insert one atomic write.
+
+    Cancellation propagates and always releases the connection. A call
+    cancelled while its commit is already in flight may still have stored the
+    task: the write is all-or-nothing, but the caller cannot assume "nothing".
+    ``list_tasks`` is for tests; it is not part of ``TaskRepository``.
+    """
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._session_factory = session_factory
+
+    async def create_if_title_available(self, task: Task, uniqueness_key: str) -> None:
+        record = TaskRecord(
+            id=task.id,
+            workspace_id=task.workspace_id,
+            title=task.title.value,
+            title_key=uniqueness_key,
+            created_at=task.created_at,
+        )
+        try:
+            async with self._session_factory.begin() as session:
+                session.add(record)
+        except IntegrityError as error:
+            # Constraint names and messages differ by dialect; the committed
+            # state tells whether the title key caused the rejection.
+            if await self._title_is_reserved(task.workspace_id, uniqueness_key):
+                raise TaskTitleNotAvailableError(task.title.value) from error
+            raise
+
+    async def list_tasks(self) -> tuple[Task, ...]:
+        async with self._session_factory() as session:
+            records = await session.scalars(select(TaskRecord))
+            return tuple(_to_domain(record) for record in records)
+
+    async def _title_is_reserved(self, workspace_id: str, uniqueness_key: str) -> bool:
+        async with self._session_factory() as session:
+            found = await session.scalar(
+                select(TaskRecord.id)
+                .where(TaskRecord.workspace_id == workspace_id)
+                .where(TaskRecord.title_key == uniqueness_key)
+                .limit(1)
+            )
+        return found is not None
+
+
+def _to_domain(record: TaskRecord) -> Task:
+    return Task(
+        id=record.id,
+        workspace_id=record.workspace_id,
+        title=TaskTitle(record.title),
+        created_at=record.created_at,
+    )

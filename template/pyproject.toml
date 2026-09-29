@@ -4,7 +4,14 @@ version = "0.1.0"
 description = {{ project_description | tojson }}
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+  "pydantic>=2.11,<3",
+  "pydantic-settings>=2.10,<3",
+{%- if persistence == 'sqlalchemy' %}
+  "aiosqlite>=0.21,<1",
+  "sqlalchemy[asyncio]>=2.0.40,<2.1",
+{%- endif %}
+]
 
 [dependency-groups]
 dev = [
@@ -44,6 +51,7 @@ testpaths = ["tests"]
 
 [tool.importlinter]
 root_package = "{{ package_name }}"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Only declared top-level architecture areas exist"
@@ -51,10 +59,32 @@ type = "layers"
 containers = ["{{ package_name }}"]
 layers = [
   "bootstrap",
+  "settings",
   "modules",
   "shared",
 ]
 exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Global settings do not depend on business modules"
+type = "forbidden"
+source_modules = ["{{ package_name }}.settings"]
+forbidden_modules = [
+  "{{ package_name }}.modules",
+  "{{ package_name }}.bootstrap",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only Bootstrap loads settings from the environment"
+type = "forbidden"
+source_modules = [
+  "{{ package_name }}.settings",
+  "{{ package_name }}.modules",
+  "{{ package_name }}.shared",
+]
+forbidden_modules = ["pydantic_settings"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Business modules are declared and mutually independent"
@@ -69,6 +99,7 @@ type = "layers"
 containers = ["{{ package_name }}.modules.task"]
 layers = [
   "presentation | infrastructure",
+  "config",
   "application",
   "domain",
 ]
@@ -116,6 +147,35 @@ forbidden_modules = [
   "{{ package_name }}.bootstrap",
 ]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Task Domain and Application stay technology-free"
+type = "forbidden"
+source_modules = [
+  "{{ package_name }}.modules.task.domain",
+  "{{ package_name }}.modules.task.application",
+]
+forbidden_modules = [
+  "pydantic",
+  "pydantic_settings",
+{%- if persistence == 'sqlalchemy' %}
+  "sqlalchemy",
+  "aiosqlite",
+{%- endif %}
+]
+allow_indirect_imports = true
+{%- if persistence == 'sqlalchemy' %}
+
+[[tool.importlinter.contracts]]
+name = "Task Presentation does not use persistence libraries"
+type = "forbidden"
+source_modules = ["{{ package_name }}.modules.task.presentation"]
+forbidden_modules = [
+  "sqlalchemy",
+  "aiosqlite",
+]
+allow_indirect_imports = true
+{%- endif %}
 
 [[tool.importlinter.contracts]]
 name = "Shared is independent from business modules"

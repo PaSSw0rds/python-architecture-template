@@ -63,3 +63,13 @@ project_description:
     {% if not project_description or project_description != project_description | trim or '\n' in project_description or '\r' in project_description %}
     Enter a non-empty, single-line description without leading or trailing whitespace.
     {% endif %}
+
+persistence:
+  type: str
+  help: >-
+    Task persistence stack. "none" keeps the in-memory adapter only;
+    "sqlalchemy" adds an async SQLAlchemy 2.x repository with aiosqlite
+  choices:
+    - none
+    - sqlalchemy
+  default: none

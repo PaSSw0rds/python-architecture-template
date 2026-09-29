@@ -1,0 +1,76 @@
+"""SQLAlchemy mapping for Task storage.
+
+The declarative base and its metadata belong to the Task module. Other modules
+define their own; there is no application-wide ORM base. Production schemas are
+managed by migrations; ``metadata.create_all`` is for development and tests.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import DateTime, Dialect, MetaData, String, TypeDecorator, UniqueConstraint, Uuid
+from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
+
+TITLE_KEY_TYPE = String(100).with_variant(
+    mysql.VARCHAR(100, collation="utf8mb4_bin"), "mysql", "mariadb"
+)
+"""The Domain key decides uniqueness, so MySQL must not apply a case- or
+accent-insensitive collation on top of it."""
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Store aware datetimes as naive UTC and return them as aware UTC.
+
+    Several dialects (SQLite, MySQL ``DATETIME``) drop the offset, so storage is
+    normalized to UTC and the offset is restored on read.
+    """
+
+    impl = DateTime()
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        del dialect
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Task timestamps must be timezone-aware")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        del dialect
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC)
+
+
+class TaskOrmBase(DeclarativeBase):
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+
+
+class TaskRecord(MappedAsDataclass, TaskOrmBase):
+    """One stored Task.
+
+    ``MappedAsDataclass`` is applied to this model only, giving it a typed
+    ``__init__``, ``__repr__``, and ``__eq__``. Other models may use the plain
+    declarative style.
+    """
+
+    __tablename__ = "tasks"
+    __table_args__ = (UniqueConstraint("workspace_id", "title_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(100))
+    title_key: Mapped[str] = mapped_column(TITLE_KEY_TYPE, repr=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())

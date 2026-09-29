@@ -16,6 +16,14 @@ venv/
 .env
 .env.*
 !.env.example
+{%- if persistence == 'sqlalchemy' %}
+
+# Local SQLite databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+{%- endif %}
 
 # Build artifacts
 build/

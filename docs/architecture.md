@@ -5,7 +5,9 @@
 Generated projects use Module First business ownership with controlled top-level architecture areas:
 
 ```text
-bootstrap -> modules/<business>/presentation -> application -> domain
+bootstrap -> settings
+          -> modules/<business>/config
+          -> modules/<business>/presentation -> application -> domain
           -> modules/<business>/infrastructure -> application -> domain
           -> shared
 ```
@@ -58,7 +60,17 @@ Domain code is synchronous. Application Services may be asynchronous because Por
 - A ContextVar stores lightweight request context only. Every `set()` token is reset in `finally`, including exceptions and cancellation.
 - Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources. It is not a ceremonial requirement.
 - TaskGroup is for bounded, structurally related concurrency. Cancellation propagates. Each child acquires and closes its own database Session or Unit of Work; mutable sessions are never shared across tasks.
-- Process-lived resources are opened by Bootstrap and closed during application shutdown. Request-lived resources are created within the request scope. CreateTask's repository is process-scoped and owned by Bootstrap. The use case is one atomic call and does not open a connection or session, so it does not use AsyncExitStack or TaskGroup.
+- Process-lived resources are opened by Bootstrap and closed during application shutdown. Request-lived resources are created within the request scope. CreateTask's repository is process-scoped and owned by Bootstrap. The use case is one atomic call and leaves no connection or session for its caller to close, so it does not use AsyncExitStack or TaskGroup. The SQLAlchemy adapter opens and closes a session inside each call; the engine it draws from is the only application-lifetime resource and is disposed by Bootstrap.
+
+## Configuration
+
+Configuration is part of every generated project (ADR 0004). The top-level `settings.py` holds only application-wide values (`environment`, `log_level`, and in the SQLAlchemy variant `database`). A module that needs its own values declares them in `modules/<business>/config.py`; `config` sits below Presentation and Infrastructure and above Application in the module's layer contract. Bootstrap defines the single `AppSettings(BaseSettings)` loader, applies explicit per-field module-over-global precedence, and injects plain values. Only Bootstrap imports `pydantic_settings`; business modules and Shared cannot import `settings`, and `settings` cannot import modules.
+
+Presentation uses Pydantic v2 schemas to parse and serialize caller data. Domain and Application never import Pydantic.
+
+## Optional persistence
+
+The `persistence` Copier question selects `none` (default, in-memory adapter) or `sqlalchemy`. The SQLAlchemy variant adds a Task-owned ORM model and `SqlAlchemyTaskRepository` behind the unchanged `TaskRepository` Port, and Bootstrap's `open_application` owns the engine lifetime. Every repository call uses its own session and transaction. SQLAlchemy stays in Infrastructure and Bootstrap; Import Linter forbids it in Domain, Application, and Presentation. Schema migrations (Alembic) are outside this template release.
 
 ## Template boundary
 

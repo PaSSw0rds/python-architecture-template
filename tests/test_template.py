@@ -21,7 +21,18 @@ TEMPLATE_JUNK = {
     ".venv",
     ".DS_Store",
 }
-GENERATED_TEST_COUNT = "18 passed"
+GENERATED_RESULTS = {
+    "none": ("34 passed", "Contracts: 11 kept, 0 broken"),
+    "sqlalchemy": ("45 passed", "Contracts: 12 kept, 0 broken"),
+}
+SQLALCHEMY_ONLY_PATHS = (
+    "src/fleet_core/modules/task/infrastructure/orm.py",
+    "src/fleet_core/modules/task/infrastructure/sqlalchemy_repository.py",
+    "tests/conftest.py",
+    "tests/test_sqlalchemy_repository.py",
+)
+PREVIOUS_RELEASES = ("v1.0.0", "v1.0.1")
+NEXT_RELEASE = "v1.1.0"
 
 
 def run(
@@ -77,10 +88,41 @@ def make_template_repository(destination: Path) -> None:
     git(destination, "tag", "--no-sign", "v1.0.0")
 
 
+def make_release_history_repository(destination: Path, previous: str) -> None:
+    """Tag the real ``previous`` release, then the working tree as the next release."""
+    destination.mkdir()
+    git(destination, "init")
+    configure_git(destination)
+    archive = subprocess.run(
+        ["git", "archive", previous, "copier.yml", "template"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["tar", "-x", "-C", str(destination)], input=archive.stdout, check=True)
+    git(destination, "add", "-A")
+    git(destination, "commit", "-m", f"template {previous}")
+    git(destination, "tag", "--no-sign", previous)
+
+    shutil.rmtree(destination / "template")
+    shutil.copy2(ROOT / "copier.yml", destination / "copier.yml")
+    copy_template_tree(destination / "template")
+    git(destination, "add", "-A")
+    git(destination, "commit", "-m", f"template {NEXT_RELEASE}")
+    git(destination, "tag", "--no-sign", NEXT_RELEASE)
+
+
 def copy_project(
-    template: Path, destination: Path, *, ref: str = "v1.0.0"
+    template: Path,
+    destination: Path,
+    *,
+    ref: str = "v1.0.0",
+    persistence: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
+    data = ["-d", "project_name=Fleet Planner", "-d", "package_name=fleet_core"]
+    if persistence is not None:
+        data += ["-d", f"persistence={persistence}"]
     return run(
         COPIER,
         "copy",
@@ -88,14 +130,39 @@ def copy_project(
         "--defaults",
         "--vcs-ref",
         ref,
-        "-d",
-        "project_name=Fleet Planner",
-        "-d",
-        "package_name=fleet_core",
+        *data,
         str(template),
         str(destination),
         cwd=template.parent,
     )
+
+
+def git_identity_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["GIT_CONFIG_COUNT"] = "2"
+    env["GIT_CONFIG_KEY_0"] = "user.name"
+    env["GIT_CONFIG_VALUE_0"] = "Template Tests"
+    env["GIT_CONFIG_KEY_1"] = "user.email"
+    env["GIT_CONFIG_VALUE_1"] = "template-tests@example.invalid"
+    return env
+
+
+def assert_no_update_conflicts(project: Path) -> None:
+    assert not git(project, "diff", "--name-only", "--diff-filter=U").stdout.strip()
+    assert not list(project.rglob("*.rej"))
+    assert not any(
+        line.startswith(("<" * 7, "=" * 7, ">" * 7))
+        for path in project.rglob("*")
+        if path.is_file() and ".git" not in path.parts and ".venv" not in path.parts
+        for line in _text_lines(path)
+    )
+
+
+def copy_with_lint_violation(source: Path, destination: Path, relative: str, line: str) -> Path:
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".venv"))
+    target = destination / relative
+    target.write_text(target.read_text(encoding="utf-8") + f"\n{line}\n", encoding="utf-8")
+    return destination
 
 
 def copy_project_with_defaults(
@@ -166,6 +233,16 @@ def generated_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return project
 
 
+@pytest.fixture(scope="module")
+def sqlalchemy_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    base = tmp_path_factory.mktemp("generated-sqlalchemy")
+    template = base / "template-repository"
+    project = base / "project"
+    make_template_repository(template)
+    copy_project(template, project, persistence="sqlalchemy")
+    return project
+
+
 def test_root_task_list_documents_public_commands() -> None:
     assert TASK is not None, "Go Task must be installed to validate Taskfile.yml"
     completed = run(TASK, "--list", cwd=ROOT)
@@ -189,6 +266,33 @@ def test_default_project_generates_and_shows_after_copy_message(tmp_path: Path) 
     assert "task check" in output
     assert "AGENTS.md and docs/architecture.md" in output
     assert "CreateTask use case" in output
+
+
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+def test_default_package_name_passes_all_checks(tmp_path: Path, persistence: str) -> None:
+    assert COPIER is not None
+    assert TASK is not None
+    template = tmp_path / "template-repository"
+    project = tmp_path / "default-name-project"
+    make_template_repository(template)
+    run(
+        COPIER,
+        "copy",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        "v1.0.0",
+        "-d",
+        f"persistence={persistence}",
+        str(template),
+        str(project),
+        cwd=tmp_path,
+    )
+
+    run(TASK, "setup", cwd=project)
+    completed = run(TASK, "check", cwd=project)
+
+    assert GENERATED_RESULTS[persistence][0] in completed.stdout
 
 
 def test_project_metadata_renders_toml_special_characters(tmp_path: Path) -> None:
@@ -295,11 +399,14 @@ def test_interactive_cli_reprompts_after_invalid_project_name(tmp_path: Path) ->
     child.sendline("")
     child.expect("One-line project description")
     child.sendline("")
+    child.expect("Task persistence stack")
+    child.sendline("")
     child.expect(pexpect.EOF)
     child.close()
 
     assert child.exitstatus == 0
     assert (project / "src/fleet_planner/bootstrap.py").is_file()
+    assert copier_answers(project)["persistence"] == "none"
 
 
 def test_strict_undefined_rejects_missing_template_variable(tmp_path: Path) -> None:
@@ -322,28 +429,201 @@ def test_strict_undefined_rejects_missing_template_variable(tmp_path: Path) -> N
     assert "undefined" in completed.stderr.lower()
 
 
-def test_generated_project_passes_all_checks(generated_project: Path) -> None:
-    assert (generated_project / ".copier-answers.yml").is_file()
-    assert (generated_project / "uv.lock").is_file()
-    assert (generated_project / "Taskfile.yml").is_file()
-    package = generated_project / "src/fleet_core"
-    assert (package / "modules/task/application/create_task.py").is_file()
-    assert (package / "modules/task/domain/models.py").is_file()
-    assert (package / "modules/task/infrastructure/repositories.py").is_file()
-    assert (package / "modules/task/presentation/handlers.py").is_file()
-    assert (package / "shared/__init__.py").is_file()
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+def test_generated_project_passes_all_checks(
+    persistence: str, request: pytest.FixtureRequest
+) -> None:
+    fixture = "generated_project" if persistence == "none" else "sqlalchemy_project"
+    project: Path = request.getfixturevalue(fixture)
+    assert copier_answers(project)["persistence"] == persistence
+    assert (project / "uv.lock").is_file()
+    assert (project / "Taskfile.yml").is_file()
+    assert (project / ".env.example").is_file()
+    package = project / "src/fleet_core"
+    for relative in (
+        "bootstrap.py",
+        "settings.py",
+        "modules/task/config.py",
+        "modules/task/application/create_task.py",
+        "modules/task/domain/models.py",
+        "modules/task/infrastructure/repositories.py",
+        "modules/task/presentation/handlers.py",
+        "modules/task/presentation/schemas.py",
+        "shared/__init__.py",
+    ):
+        assert (package / relative).is_file(), relative
     for legacy_layer in ("application", "domain", "infrastructure", "presentation"):
         assert not (package / legacy_layer).exists()
+    for relative in SQLALCHEMY_ONLY_PATHS:
+        assert (project / relative).is_file() == (persistence == "sqlalchemy"), relative
 
     assert TASK is not None, "Go Task must be installed to validate generated commands"
-    listed = run(TASK, "--list", cwd=generated_project)
+    listed = run(TASK, "--list", cwd=project)
     for name in ("setup", "lint", "typecheck", "test", "architecture", "check"):
         assert name in listed.stdout
-    run(TASK, "setup", cwd=generated_project)
-    completed = run(TASK, "check", cwd=generated_project)
+    run(TASK, "setup", cwd=project)
+    completed = run(TASK, "check", cwd=project)
 
-    assert GENERATED_TEST_COUNT in completed.stdout
-    assert "Contracts: 8 kept, 0 broken" in completed.stdout
+    test_count, contracts = GENERATED_RESULTS[persistence]
+    assert test_count in completed.stdout
+    assert contracts in completed.stdout
+
+
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+def test_dependencies_follow_the_persistence_choice(
+    persistence: str, request: pytest.FixtureRequest
+) -> None:
+    fixture = "generated_project" if persistence == "none" else "sqlalchemy_project"
+    project: Path = request.getfixturevalue(fixture)
+    with (project / "pyproject.toml").open("rb") as pyproject_file:
+        dependencies = tomllib.load(pyproject_file)["project"]["dependencies"]
+    names = {dependency.split(">")[0].split("[")[0] for dependency in dependencies}
+
+    assert {"pydantic", "pydantic-settings"} <= names
+    assert ({"sqlalchemy", "aiosqlite"} & names != set()) == (persistence == "sqlalchemy")
+    assert ({"sqlalchemy", "aiosqlite"} <= names) == (persistence == "sqlalchemy")
+    source = project_text(project / "src")
+    assert ("sqlalchemy" in source) == (persistence == "sqlalchemy")
+    example = (project / ".env.example").read_text(encoding="utf-8")
+    assert "FLEET_CORE_ENVIRONMENT=" in example
+    assert ("FLEET_CORE_DATABASE__URL=" in example) == (persistence == "sqlalchemy")
+
+
+@pytest.mark.parametrize(
+    ("relative", "line", "expected_source", "expected_target"),
+    [
+        (
+            "src/fleet_core/modules/task/domain/models.py",
+            "import pydantic",
+            "fleet_core.modules.task.domain",
+            "pydantic",
+        ),
+        (
+            "src/fleet_core/modules/task/application/create_task.py",
+            "from fleet_core.modules.task.config import TaskConfig",
+            "fleet_core.modules.task.application",
+            "fleet_core.modules.task.config",
+        ),
+        (
+            "src/fleet_core/modules/task/infrastructure/repositories.py",
+            "from fleet_core.settings import GlobalSettings",
+            "fleet_core.modules",
+            "fleet_core.settings",
+        ),
+        (
+            "src/fleet_core/modules/task/infrastructure/repositories.py",
+            "import pydantic_settings",
+            "fleet_core.modules",
+            "pydantic_settings",
+        ),
+        (
+            "src/fleet_core/settings.py",
+            "from fleet_core.modules.task.config import TaskConfig",
+            "fleet_core.settings",
+            "fleet_core.modules",
+        ),
+    ],
+)
+def test_settings_and_technology_boundaries_are_enforced(
+    generated_project: Path,
+    tmp_path: Path,
+    relative: str,
+    line: str,
+    expected_source: str,
+    expected_target: str,
+) -> None:
+    project = copy_with_lint_violation(generated_project, tmp_path / "violation", relative, line)
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert expected_source in completed.stdout
+    assert expected_target in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("relative", "line", "expected_source"),
+    [
+        (
+            "src/fleet_core/modules/task/domain/models.py",
+            "import sqlalchemy",
+            "fleet_core.modules.task.domain",
+        ),
+        (
+            "src/fleet_core/modules/task/application/ports.py",
+            "from sqlalchemy.ext.asyncio import AsyncSession",
+            "fleet_core.modules.task.application",
+        ),
+        (
+            "src/fleet_core/modules/task/presentation/handlers.py",
+            "import sqlalchemy",
+            "fleet_core.modules.task.presentation",
+        ),
+    ],
+)
+def test_sqlalchemy_stays_in_infrastructure_and_bootstrap(
+    sqlalchemy_project: Path,
+    tmp_path: Path,
+    relative: str,
+    line: str,
+    expected_source: str,
+) -> None:
+    project = copy_with_lint_violation(sqlalchemy_project, tmp_path / "violation", relative, line)
+
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+
+    assert completed.returncode != 0
+    assert expected_source in completed.stdout
+    assert "sqlalchemy" in completed.stdout
+
+
+@pytest.mark.parametrize("previous", PREVIOUS_RELEASES)
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+def test_update_from_released_tag_fills_the_new_answer(
+    tmp_path: Path, previous: str, persistence: str
+) -> None:
+    assert COPIER is not None
+    assert TASK is not None
+    template = tmp_path / "template-repository"
+    project = tmp_path / "business-project"
+    make_release_history_repository(template, previous)
+    copy_project(template, project, ref=previous)
+    assert "persistence" not in copier_answers(project)
+    commit_generated_project(project, f"generated from {previous}")
+
+    models = project / "src/fleet_core/modules/task/domain/models.py"
+    business_change = "\n\n# Business-owned note retained across template updates.\n"
+    models.write_text(models.read_text(encoding="utf-8") + business_change, encoding="utf-8")
+    commit_generated_project(project, "business customization")
+
+    choice = [] if persistence == "none" else ["-d", "persistence=sqlalchemy"]
+    operator_cwd = tmp_path / "operator-cwd"
+    operator_cwd.mkdir()
+    run(
+        COPIER,
+        "update",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        NEXT_RELEASE,
+        *choice,
+        str(project),
+        cwd=operator_cwd,
+        env=git_identity_env(),
+    )
+
+    answers = copier_answers(project)
+    assert answers["persistence"] == persistence
+    assert_no_update_conflicts(project)
+    assert business_change.strip() in models.read_text(encoding="utf-8")
+    assert (project / "src/fleet_core/settings.py").is_file()
+    for relative in SQLALCHEMY_ONLY_PATHS:
+        assert (project / relative).is_file() == (persistence == "sqlalchemy"), relative
+    run("uv", "sync", "--locked", cwd=project)
+    completed = run(TASK, "check", cwd=project)
+    test_count, contracts = GENERATED_RESULTS[persistence]
+    assert test_count in completed.stdout
+    assert contracts in completed.stdout
 
 
 def test_generated_project_records_resolvable_template_provenance(
@@ -627,12 +907,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
     git(template, "commit", "-m", "template v2")
     git(template, "tag", "--no-sign", "v2.0.0")
 
-    update_env = os.environ.copy()
-    update_env["GIT_CONFIG_COUNT"] = "2"
-    update_env["GIT_CONFIG_KEY_0"] = "user.name"
-    update_env["GIT_CONFIG_VALUE_0"] = "Template Tests"
-    update_env["GIT_CONFIG_KEY_1"] = "user.email"
-    update_env["GIT_CONFIG_VALUE_1"] = "template-tests@example.invalid"
+    update_env = git_identity_env()
     operator_cwd = tmp_path / "operator-cwd"
     operator_cwd.mkdir()
     completed = run(
@@ -668,13 +943,7 @@ def test_copier_update_preserves_business_changes_and_relocks(tmp_path: Path) ->
     assert "Template release: v2" in (project / "docs/architecture.md").read_text(
         encoding="utf-8"
     )
-    assert not git(project, "diff", "--name-only", "--diff-filter=U").stdout.strip()
-    assert not any(
-        line.startswith(("<" * 7, "=" * 7, ">" * 7))
-        for path in project.rglob("*")
-        if path.is_file() and ".git" not in path.parts and ".venv" not in path.parts
-        for line in _text_lines(path)
-    )
+    assert_no_update_conflicts(project)
     run("uv", "sync", "--locked", cwd=project)
 
 
@@ -693,9 +962,13 @@ def test_generated_gitignore_hides_local_artifacts(
         ".mypy_cache/missing",
         "update.rej",
         "update.orig",
+        ".env",
+        ".env.local",
     ):
         ignored = git(repo, "check-ignore", "-q", path)
         assert ignored.returncode == 0
+    example = run("git", "check-ignore", "-q", ".env.example", cwd=repo, check=False)
+    assert example.returncode == 1
 
 
 def test_subdirectory_template_excludes_caches(tmp_path: Path) -> None:

@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from {{ package_name }}.modules.task.infrastructure.orm import TaskOrmBase
+
+
+@pytest.fixture
+def database_url(tmp_path: Path) -> str:
+    """A file-backed aiosqlite database, or ``TEST_DATABASE_URL`` when set.
+
+    Point ``TEST_DATABASE_URL`` at a disposable PostgreSQL or MySQL database
+    (with its async driver installed) to run the same tests against it. The
+    Task tables in that database are dropped and recreated per test.
+    """
+    return os.environ.get("TEST_DATABASE_URL") or f"sqlite+aiosqlite:///{tmp_path / 'tasks.db'}"
+
+
+@pytest_asyncio.fixture
+async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(TaskOrmBase.metadata.drop_all)
+            await connection.run_sync(TaskOrmBase.metadata.create_all)
+        yield engine
+    finally:
+        await engine.dispose()

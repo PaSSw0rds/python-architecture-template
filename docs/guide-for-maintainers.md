@@ -15,6 +15,8 @@ task setup
 task check
 ```
 
+Add `-d persistence=sqlalchemy` to generate the optional SQLAlchemy persistence stack; the default `none` keeps the in-memory adapter only.
+
 Replace the URL and tag with the reviewed canonical source and release. Copier records them as `_src_path` and `_commit` in `.copier-answers.yml`; keep that file under version control so future updates resolve the original template instead of the business repository. `--trust` authorizes template-defined unsafe features such as tasks; here it permits the post-generation `uv lock` command, so use it only after reviewing the pinned template version.
 
 ## Upgrade an existing project
@@ -35,6 +37,14 @@ Add this pair only when the use case crosses a real technical boundary such as a
 
 Write down whether the resource is process-, request-, or operation-scoped and who closes it. Use an async context manager for request/operation resources. Use AsyncExitStack only when managing real resources that require coordinated cleanup, and place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources. An Infrastructure Adapter may use AsyncExitStack for temporary resources it owns during one operation. Each TaskGroup child must acquire a distinct database Session/UoW, and cancellation must close it normally.
 
+## Add settings
+
+Put a value in the top-level `settings.py` only when it is genuinely application-wide. Otherwise add it to the owning module's `modules/<name>/config.py`, creating that file and its `config` layer in the module's layer contract only when the module has a real setting. Mount the module config on `AppSettings` in Bootstrap, write any module-over-global precedence as an explicit function there, and inject plain values. Never read the environment outside Bootstrap.
+
+## Add an optional feature
+
+Add a Copier question with `choices` and a deterministic default, then gate files with conditional file names and content with Jinja blocks. Keep the default variant identical in behavior. Extend the integration suite so both variants render, pass `task check`, and update from the previous released tags. See `docs/copier-guide.md`.
+
 ## Change architecture rules
 
 Update the architecture document and ADR first. Modify the root, business-module, and module-internal exhaustive contracts plus any forbidden contracts. Keep positive generated-project checks and negative tests for cross-layer, cross-module, Shared-to-business, undeclared business modules, and undeclared top-level imports. A rule change is incomplete unless those tests demonstrate the intended boundaries.
@@ -47,9 +57,10 @@ Do not start in Shared. First identify why the component has no natural business
 
 ## Publish a new template version
 
-Run `task check` and inspect a freshly generated project. For releases after
-`v1.0.0`, exercise an upgrade from the previous immutable tag in a disposable Git
-repository. Update documentation, commit the reviewed template, create an
+Run `task check` and inspect freshly generated projects for every option value.
+For releases after `v1.0.0`, exercise an upgrade from the previous immutable tags
+in a disposable Git repository; the integration suite does this for `v1.0.0` and
+`v1.0.1` with both `persistence` choices. Update documentation, commit the reviewed template, create an
 immutable semantic-version tag, and push the commit and tag through the normal
 review process. Never move an existing release tag. Test upgrades only in
 disposable Git repositories. Pre-release `v0.x` history is not a supported update
