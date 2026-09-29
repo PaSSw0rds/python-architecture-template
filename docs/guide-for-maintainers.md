@@ -2,16 +2,20 @@
 
 ## Create a project
 
-Review the selected template tag and `copier.yml`, then run:
+Review the selected immutable template tag and `copier.yml`. For formal project generation, pass both the canonical template Git URL and an explicit release tag; do not use the current directory or an unversioned branch as the template source:
 
 ```bash
-uv tool run copier copy --trust --vcs-ref v1.0.0 TEMPLATE_GIT_URL destination
+uv tool run copier copy \
+  --trust \
+  --vcs-ref v1.0.0 \
+  <canonical-template-git-url> \
+  destination
 cd destination
 uv sync --locked
 uv run python scripts/check.py
 ```
 
-`--trust` authorizes template tasks; here it permits the post-generation `uv lock` command.
+Replace the URL and tag with the reviewed canonical source and release. Copier records them as `_src_path` and `_commit` in `.copier-answers.yml`; keep that file under version control so future updates resolve the original template instead of the business repository. `--trust` authorizes template-defined unsafe features such as tasks; here it permits the post-generation `uv lock` command, so use it only after reviewing the pinned template version.
 
 ## Upgrade an existing project
 
