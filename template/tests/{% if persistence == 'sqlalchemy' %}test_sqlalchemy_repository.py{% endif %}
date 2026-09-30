@@ -125,6 +125,44 @@ async def test_concurrent_calls_use_distinct_sessions_that_all_close(engine: Asy
 
 
 @pytest.mark.asyncio
+async def test_cancellation_waits_for_session_cleanup(engine: AsyncEngine) -> None:
+    closing = asyncio.Event()
+    release = asyncio.Event()
+    closed = asyncio.Event()
+
+    class SlowClosingSession(AsyncSession):
+        async def close(self) -> None:
+            closing.set()
+            await release.wait()
+            await super().close()
+            closed.set()
+
+    repository = SqlAlchemyTaskRepository(
+        async_sessionmaker(engine, class_=SlowClosingSession, expire_on_commit=False)
+    )
+    task = make_task("Cancel during cleanup")
+    attempt = asyncio.create_task(repository.create_if_title_available(task, key(task)))
+    try:
+        await asyncio.wait_for(closing.wait(), timeout=5)
+        attempt.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        returned_before_cleanup = attempt.done()
+        attempt.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        returned_before_cleanup |= attempt.done()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await attempt
+        await asyncio.wait_for(closed.wait(), timeout=5)
+
+    assert not returned_before_cleanup
+    assert checked_out(engine) == 0
+
+
+@pytest.mark.asyncio
 async def test_cancellation_propagates_releases_connections_and_writes_whole_tasks(
     engine: AsyncEngine,
 ) -> None:
@@ -145,7 +183,6 @@ async def test_cancellation_propagates_releases_connections_and_writes_whole_tas
             pass
         else:
             completed.append(task)
-        await asyncio.sleep(0.01)
         assert checked_out(engine) == 0
 
     stored = set(await repository.list_tasks())

@@ -37,14 +37,21 @@ def run(
     check: bool = True,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    completed = subprocess.run(
         command,
         cwd=cwd,
-        check=check,
+        check=False,
         text=True,
         capture_output=True,
         env=env,
     )
+    if check and completed.returncode:
+        # Pytest truncates subprocess output in exception representations.
+        # Captured output keeps the actual generated-project failure visible.
+        print(completed.stdout)
+        print(completed.stderr)
+        completed.check_returncode()
+    return completed
 
 
 def git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -1086,7 +1093,7 @@ def test_update_from_v1_3_preserves_business_changes(
     shutil.copytree(ROOT / "migrations", template / "migrations", dirs_exist_ok=True)
     git(template, "add", "copier.yml", "template", "migrations")
     git(template, "commit", "-m", "HTTP candidate")
-    git(template, "tag", "--no-sign", "v1.4.0")
+    git(template, "tag", "--no-sign", "v1.4.1")
     options = ["-d", "interface=http"] if interface == "http" else []
     run(
         COPIER,
@@ -1094,7 +1101,7 @@ def test_update_from_v1_3_preserves_business_changes(
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v1.4.0",
+        "v1.4.1",
         *options,
         str(project),
         cwd=tmp_path,
@@ -1102,7 +1109,7 @@ def test_update_from_v1_3_preserves_business_changes(
     )
     assert copier_answers(project)["interface"] == interface
     assert copier_answers(project)["persistence"] == persistence
-    assert copier_answers(project)["_commit"] == "v1.4.0"
+    assert copier_answers(project)["_commit"] == "v1.4.1"
     assert resolved_template_source(project).samefile(template)
     if customization == "domain":
         assert note.strip() in models.read_text()

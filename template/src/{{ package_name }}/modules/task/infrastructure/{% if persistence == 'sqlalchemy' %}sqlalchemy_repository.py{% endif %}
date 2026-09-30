@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,7 +41,7 @@ class SqlAlchemyTaskRepository:
             created_at=task.created_at,
         )
         try:
-            async with self._session_factory.begin() as session:
+            async with self._session() as session, session.begin():
                 session.add(record)
         except IntegrityError as error:
             # Constraint names and messages differ by dialect; the committed
@@ -47,12 +51,12 @@ class SqlAlchemyTaskRepository:
             raise
 
     async def list_tasks(self) -> tuple[Task, ...]:
-        async with self._session_factory() as session:
+        async with self._session() as session:
             records = await session.scalars(select(TaskRecord))
             return tuple(_to_domain(record) for record in records)
 
     async def _title_is_reserved(self, workspace_id: str, uniqueness_key: str) -> bool:
-        async with self._session_factory() as session:
+        async with self._session() as session:
             found = await session.scalar(
                 select(TaskRecord.id)
                 .where(TaskRecord.workspace_id == workspace_id)
@@ -60,6 +64,25 @@ class SqlAlchemyTaskRepository:
                 .limit(1)
             )
         return found is not None
+
+    @asynccontextmanager
+    async def _session(self) -> AsyncGenerator[AsyncSession]:
+        session = self._session_factory()
+        try:
+            yield session
+        finally:
+            # Shield alone lets a cancelled caller return before close finishes.
+            # Join the cleanup even if the caller is cancelled again while waiting.
+            cleanup = asyncio.create_task(session.close())
+            cancelled = False
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    cancelled = True
+            cleanup.result()
+            if cancelled:
+                raise asyncio.CancelledError
 
 
 def _to_domain(record: TaskRecord) -> Task:
