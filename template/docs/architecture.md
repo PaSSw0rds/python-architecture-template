@@ -10,7 +10,7 @@ bootstrap -> settings
           -> shared
 ```
 
-Business modules are mutually independent by default. Presentation and Infrastructure inside a module are independent. Bootstrap performs all concrete wiring and is the only composition root.
+Business modules are independent unless an explicit public entry and direction are approved. HTTP Application calling Task Application is the declared exception. Task Infrastructure depends inward; HTTP Infrastructure registers its own Presentation. Bootstrap performs all concrete wiring and is the only composition root.
 
 Architecture defines boundaries, not mandatory execution paths. A use case uses only the layers and collaborators it needs. An Application Service may perform simple logic directly; it does not require a Domain Service, Port, Repository, or Adapter by default.
 
@@ -30,7 +30,7 @@ The included `modules/task` feature is a deliberately multi-layer example, not a
 
 Code with a clear business owner stays in that module. One module must not import another module's Domain, Application Service, Presentation, or Infrastructure implementation. If cross-module collaboration becomes necessary, first decide interface ownership and dependency direction, then record the decision in an ADR. This template intentionally provides no event bus or public-API framework in advance of that need.
 
-Import Linter applies three levels of control: the package root exhaustively declares `bootstrap`, `modules`, and `shared`; `modules` exhaustively declares each mutually independent business module; and each declared business module enforces its actual internal layers. Adding a module or layer therefore requires an explicit architecture change rather than an unreviewed directory.
+Import Linter applies three levels of control: the package root exhaustively declares `bootstrap`, `settings`, `modules`, and `shared`; `modules` exhaustively declares each business module with its approved dependencies; and each declared business module enforces its actual internal layers. Adding a module or layer therefore requires an explicit architecture change rather than an unreviewed directory.
 
 ## Add a business module
 
@@ -40,7 +40,7 @@ Import Linter applies three levels of control: the package root exhaustively dec
 4. Put use-case code in that module. Add a Port and an Infrastructure Adapter only when the use case crosses a technical boundary such as storage, time, or a network service. Wire the concrete Adapter only in `bootstrap.py`.
 5. Run `task architecture`, then `task check`.
 
-Do not import another business module. Do not put the new code in `shared` unless it is domain-neutral and has no natural business owner.
+Use another module only through its explicitly approved public entry and direction. Do not put the new code in `shared` unless it is domain-neutral and has no natural business owner.
 
 ## Configuration
 
@@ -52,7 +52,7 @@ Configuration has three places, each with one responsibility:
 
 Sources apply in pydantic-settings order: init arguments, environment variables, `.env`, defaults. Module-over-global precedence is written per field in Bootstrap, as `task_log_level` does; there is no generic merge. `environment` is global only.{% if persistence == 'sqlalchemy' %} The global `database.url` is the required default, and `task.database_url` may override only that URL through `task_database_url`; `echo`, `pool_pre_ping`, and `create_schema` remain global database properties.{% endif %} Bootstrap loads settings once and injects values; there is no settings singleton, and no code outside Bootstrap imports `pydantic_settings`. Copy `.env.example` to `.env` for local work; never commit `.env`, and inject production secrets through the environment.
 
-Presentation parses and serializes caller data with Pydantic schemas (`presentation/schemas.py`). Invalid payloads become an `invalid` response. Domain and Application stay free of Pydantic.
+Presentation parses and serializes caller data with Pydantic schemas (`presentation/schemas.py`). HTTP structural errors use FastAPI 422 detail arrays; Task invariant errors map to the HTTP invalid response. Domain and Application stay free of Pydantic.
 {%- if persistence == 'sqlalchemy' %}
 
 ## Persistence
@@ -77,18 +77,40 @@ Do not add generic `utils`, `helpers`, `managers`, `common`, base services, univ
 
 Domain stays synchronous. ContextVar values are reset with their tokens in `finally`. CreateTask's repository is process-scoped and owned by Bootstrap. That use case is one atomic call and leaves no connection or session for its caller to close, so Bootstrap does not wrap it in AsyncExitStack or TaskGroup. TaskGroup children acquire distinct database sessions and preserve cancellation propagation. Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.
 
+## Task and HTTP module boundary
+
+Task owns the complete creation use case. Its public entry is
+`modules.task.application`: `CreateTaskHandler`, `CreateTaskCommand`, `CreatedTask`,
+`InvalidTaskInputError`, `InvalidTaskTitleError`, and `TaskAlreadyExistsError`. Call
+`await handler.handle(CreateTaskCommand(workspace_id, title))` to obtain `CreatedTask`.
+The Handler validates workspace IDs and normalizes and validates titles through Domain, persists atomically
+through its Repository Port, maps expected errors, and returns primitive fields
+and a datetime. Domain entities, Value Objects and UUID objects stay inside Task.
+Task has no Presentation layer or dependency on HTTP.
+
 {% if interface == 'http' %}
+When HTTP is selected, dependencies follow:
 
-## HTTP entrypoint boundary
+```text
+HTTP Controller -> HTTP Application -> Task Application public API
+                                    -> Task Domain + Repository Port
+Bootstrap -> HTTP Infrastructure + HTTP Application + Task Handler + adapters
+```
 
-The optional `entrypoints` area sits above Bootstrap and business modules. Its
-FastAPI application factory explicitly registers Task's Presentation router and
-serves package-owned static assets. Lifespan calls Bootstrap once to create the
-business application, injects its existing CreateTaskHandler through a typed
-getter, and releases the application on shutdown. SQLAlchemy engines remain owned
-by Bootstrap. Task routes never import Bootstrap or Infrastructure. No business
-composition is duplicated in the entrypoint, and no automatic module discovery
-or generic controller framework is used. Domain and Application cannot depend on
-FastAPI or Uvicorn. The Hello World route has no business responsibility and stays
-in the entrypoint. Presentation schemas and handlers remain usable without HTTP.
+HTTP Infrastructure builds FastAPI, registers Presentation routes, and mounts
+`modules/http/presentation/static`. It receives the lifespan and dependency getter
+from Bootstrap. Presentation owns structural Pydantic validation, request IDs,
+ContextVar cleanup, status codes and JSON mapping. HTTP Application accepts ordinary
+parameters, constructs the Task command, and maps success, conflict and invalid
+input into a plain result containing the existing `CreatedTask`; it has no FastAPI,
+Pydantic, status codes or filesystem paths. Homepage and Hello World stay in
+Controllers because they need no application workflow.
+
+Only HTTP Application may import Task, through `modules.task.application` public
+exports. HTTP other layers cannot import Task. Imports of Task internal submodules,
+including its Repository Port, are forbidden. Task cannot depend on HTTP. HTTP
+Infrastructure may register its own Presentation; other dependencies point inward.
+Bootstrap owns composition, environment settings and engine shutdown. The HTTP
+factory is `bootstrap:create_http_app`; there is no top-level `entrypoints` area.
+URL paths, JSON shape, 201/409/422 responses and page interactions are preserved.
 {% endif %}

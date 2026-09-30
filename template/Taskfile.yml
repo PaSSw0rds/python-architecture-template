@@ -36,5 +36,5 @@ tasks:
   http:
     desc: Start the HTTP Web service
     cmds:
-      - uv run uvicorn {{ package_name }}.entrypoints.http:create_app --factory --host 127.0.0.1 --port 8000
+      - uv run uvicorn {{ package_name }}.bootstrap:create_http_app --factory --host 127.0.0.1 --port 8000
 {% endif %}

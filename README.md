@@ -36,8 +36,8 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 1.3.0. After CI succeeds on `main`, the release workflow
-creates the matching immutable `v1.3.0` tag if it does not already exist. `v1.0.0`
+Current candidate template version: 1.4.0. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.4.0` tag if it does not already exist. `v1.0.0`
 is the first supported release baseline; pre-release `v0.x` history is not an
 update source. Projects generated from `v1.0.x` update without a migration: the
 `persistence` answer defaults to `none`. Projects generated from `v1.1.0` keep
@@ -75,3 +75,7 @@ and the existing CreateTask business handler; API documentation is at `/docs`.
 Existing projects default to `interface=none` when updating from v1.2.0. No path
 migration is required. Static frontend and API share one origin; authentication,
 admin panels, CORS, task listing, and deployment configuration are not included.
+
+Candidate 1.4.0 makes Task Application self-contained and moves HTTP to its own module.
+The Python API is `CreateTaskHandler.handle(CreateTaskCommand) -> CreatedTask`.
+See [ADR 0006](docs/adr/0006-task-and-http-modules.md) for boundaries and upgrade review.

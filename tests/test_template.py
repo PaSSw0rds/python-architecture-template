@@ -6,8 +6,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-import pytest
 import pexpect
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,11 +75,12 @@ def copy_template_tree(destination: Path) -> None:
 
 def make_template_repository(destination: Path) -> None:
     destination.mkdir()
+    shutil.copytree(ROOT / "migrations", destination / "migrations")
     shutil.copy2(ROOT / "copier.yml", destination / "copier.yml")
     copy_template_tree(destination / "template")
     git(destination, "init")
     configure_git(destination)
-    git(destination, "add", "copier.yml", "template")
+    git(destination, "add", "copier.yml", "template", "migrations")
     git(destination, "commit", "-m", "template v1")
     git(destination, "tag", "--no-sign", TEST_BASE_REF)
 
@@ -133,10 +134,14 @@ def assert_no_update_conflicts(project: Path) -> None:
     )
 
 
-def copy_with_lint_violation(source: Path, destination: Path, relative: str, line: str) -> Path:
+def copy_with_lint_violation(
+    source: Path, destination: Path, relative: str, line: str
+) -> Path:
     shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".venv"))
     target = destination / relative
-    target.write_text(target.read_text(encoding="utf-8") + f"\n{line}\n", encoding="utf-8")
+    target.write_text(
+        target.read_text(encoding="utf-8") + f"\n{line}\n", encoding="utf-8"
+    )
     return destination
 
 
@@ -370,9 +375,7 @@ def test_strict_undefined_rejects_missing_template_variable(tmp_path: Path) -> N
     git(template, "commit", "-m", "add undefined template variable")
     git(template, "tag", "--no-sign", "v1.1.0")
 
-    completed = copy_project_with_defaults(
-        template, project, ref="v1.1.0", check=False
-    )
+    completed = copy_project_with_defaults(template, project, ref="v1.1.0", check=False)
 
     assert completed.returncode != 0
     assert "missing_template_value" in completed.stderr
@@ -396,8 +399,7 @@ def test_generated_project_passes_all_checks(
         "modules/task/config.py",
         "modules/task/application/create_task.py",
         "modules/task/domain/models.py",
-        "modules/task/presentation/handlers.py",
-        "modules/task/presentation/schemas.py",
+        "modules/task/application/__init__.py",
         "shared/__init__.py",
     ):
         assert (package / relative).is_file(), relative
@@ -432,14 +434,18 @@ def test_dependencies_follow_the_persistence_choice(
     names = {dependency.split(">")[0].split("[")[0] for dependency in dependencies}
 
     assert {"pydantic", "pydantic-settings"} <= names
-    assert ({"sqlalchemy", "aiosqlite"} & names != set()) == (persistence == "sqlalchemy")
+    assert ({"sqlalchemy", "aiosqlite"} & names != set()) == (
+        persistence == "sqlalchemy"
+    )
     assert ({"sqlalchemy", "aiosqlite"} <= names) == (persistence == "sqlalchemy")
     source = project_text(project / "src")
     assert ("sqlalchemy" in source) == (persistence == "sqlalchemy")
     example = (project / ".env.example").read_text(encoding="utf-8")
     assert "FLEET_CORE_ENVIRONMENT=" in example
     assert ("FLEET_CORE_DATABASE__URL=" in example) == (persistence == "sqlalchemy")
-    assert ("FLEET_CORE_TASK__DATABASE_URL=" in example) == (persistence == "sqlalchemy")
+    assert ("FLEET_CORE_TASK__DATABASE_URL=" in example) == (
+        persistence == "sqlalchemy"
+    )
 
 
 @pytest.mark.parametrize(
@@ -485,7 +491,9 @@ def test_settings_and_technology_boundaries_are_enforced(
     expected_source: str,
     expected_target: str,
 ) -> None:
-    project = copy_with_lint_violation(generated_project, tmp_path / "violation", relative, line)
+    project = copy_with_lint_violation(
+        generated_project, tmp_path / "violation", relative, line
+    )
 
     completed = run("uv", "run", "lint-imports", cwd=project, check=False)
 
@@ -508,9 +516,9 @@ def test_settings_and_technology_boundaries_are_enforced(
             "fleet_core.modules.task.application",
         ),
         (
-            "src/fleet_core/modules/task/presentation/handlers.py",
+            "src/fleet_core/modules/task/application/create_task.py",
             "import sqlalchemy",
-            "fleet_core.modules.task.presentation",
+            "fleet_core.modules.task.application",
         ),
     ],
 )
@@ -521,7 +529,9 @@ def test_sqlalchemy_stays_in_infrastructure_and_bootstrap(
     line: str,
     expected_source: str,
 ) -> None:
-    project = copy_with_lint_violation(sqlalchemy_project, tmp_path / "violation", relative, line)
+    project = copy_with_lint_violation(
+        sqlalchemy_project, tmp_path / "violation", relative, line
+    )
 
     completed = run("uv", "run", "lint-imports", cwd=project, check=False)
 
@@ -577,12 +587,12 @@ def test_task_domain_cannot_import_task_infrastructure(
     assert "fleet_core.modules.task.infrastructure" in completed.stdout
 
 
-def test_task_presentation_cannot_import_task_infrastructure(
+def test_task_application_cannot_import_infrastructure_adapter(
     generated_project: Path, tmp_path: Path
 ) -> None:
     project = tmp_path / "presentation-import"
     shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
-    handlers = project / "src/fleet_core/modules/task/presentation/handlers.py"
+    handlers = project / "src/fleet_core/modules/task/application/create_task.py"
     handlers.write_text(
         handlers.read_text(encoding="utf-8")
         + "\nfrom fleet_core.modules.task.infrastructure.clock import SystemClock\n",
@@ -592,7 +602,7 @@ def test_task_presentation_cannot_import_task_infrastructure(
     completed = run("uv", "run", "lint-imports", cwd=project, check=False)
 
     assert completed.returncode != 0
-    assert "fleet_core.modules.task.presentation" in completed.stdout
+    assert "fleet_core.modules.task.application" in completed.stdout
     assert "fleet_core.modules.task.infrastructure" in completed.stdout
 
 
@@ -655,23 +665,18 @@ def test_undeclared_task_layer_fails(generated_project: Path, tmp_path: Path) ->
     assert "fleet_core.modules.task.helpers" in completed.stdout
 
 
-def test_task_presentation_cannot_import_task_domain(
+def test_task_infrastructure_cannot_import_bootstrap(
     generated_project: Path, tmp_path: Path
 ) -> None:
-    project = tmp_path / "presentation-domain"
-    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
-    handlers = project / "src/fleet_core/modules/task/presentation/handlers.py"
-    handlers.write_text(
-        handlers.read_text(encoding="utf-8")
-        + "\nfrom fleet_core.modules.task.domain.models import TaskTitle\n",
-        encoding="utf-8",
+    project = copy_with_lint_violation(
+        generated_project,
+        tmp_path / "reverse-bootstrap",
+        "src/fleet_core/modules/task/infrastructure/clock.py",
+        "import fleet_core.bootstrap",
     )
-
     completed = run("uv", "run", "lint-imports", cwd=project, check=False)
-
     assert completed.returncode != 0
-    assert "fleet_core.modules.task.presentation" in completed.stdout
-    assert "fleet_core.modules.task.domain" in completed.stdout
+    assert "BROKEN" in completed.stdout
 
 
 def test_task_application_cannot_import_task_infrastructure(
@@ -782,7 +787,9 @@ def test_check_script_rejects_rejected_patch_files(
     assert "Rejected patch files found" in completed.stderr
 
 
-def test_copier_update_preserves_business_changes_and_passes_checks(tmp_path: Path) -> None:
+def test_copier_update_preserves_business_changes_and_passes_checks(
+    tmp_path: Path,
+) -> None:
     assert COPIER is not None
     assert TASK is not None
     template = tmp_path / "template-repository"
@@ -842,7 +849,9 @@ def test_copier_update_preserves_business_changes_and_passes_checks(tmp_path: Pa
         git(
             template, "rev-parse", "--verify", f"{updated_commit}^{{commit}}"
         ).stdout.strip()
-        == git(template, "rev-parse", "--verify", f"{TEST_NEXT_REF}^{{commit}}").stdout.strip()
+        == git(
+            template, "rev-parse", "--verify", f"{TEST_NEXT_REF}^{{commit}}"
+        ).stdout.strip()
     )
     assert business_change.strip() in models.read_text(encoding="utf-8")
     assert "Template release: v2" in (project / "docs/architecture.md").read_text(
@@ -909,7 +918,9 @@ def _text_lines(path: Path) -> list[str]:
 
 
 @pytest.fixture(scope="module", params=["none", "sqlalchemy"])
-def http_project(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def http_project(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
     base = tmp_path_factory.mktemp(f"http-{request.param}")
     template = base / "template-repository"
     project = base / "project"
@@ -921,7 +932,9 @@ def http_project(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPa
 def test_http_project_passes_all_checks(http_project: Path) -> None:
     assert TASK is not None
     assert copier_answers(http_project)["interface"] == "http"
-    assert (http_project / "src/fleet_core/entrypoints/static/index.html").is_file()
+    assert (
+        http_project / "src/fleet_core/modules/http/presentation/static/index.html"
+    ).is_file()
     assert "http" in run(TASK, "--list", cwd=http_project).stdout
     run(TASK, "setup", cwd=http_project)
     completed = run(TASK, "check", cwd=http_project)
@@ -931,10 +944,10 @@ def test_http_project_passes_all_checks(http_project: Path) -> None:
 def test_non_http_project_has_no_web_stack(generated_project: Path) -> None:
     assert copier_answers(generated_project)["interface"] == "none"
     assert not (generated_project / "src/fleet_core/entrypoints").exists()
-    assert not (generated_project / "src/fleet_core/modules/task/presentation/http.py").exists()
-    dependencies = tomllib.loads((generated_project / "pyproject.toml").read_text())["project"][
-        "dependencies"
-    ]
+    assert not (generated_project / "src/fleet_core/modules/http").exists()
+    dependencies = tomllib.loads((generated_project / "pyproject.toml").read_text())[
+        "project"
+    ]["dependencies"]
     assert not any(name.startswith(("fastapi", "uvicorn")) for name in dependencies)
     tasks = yaml.safe_load((generated_project / "Taskfile.yml").read_text())["tasks"]
     assert "http" not in tasks
@@ -943,23 +956,62 @@ def test_non_http_project_has_no_web_stack(generated_project: Path) -> None:
 @pytest.mark.parametrize(
     ("relative", "line"),
     [
+        (
+            "src/fleet_core/modules/http/presentation/task_controller.py",
+            "from fleet_core.modules.task.application import CreateTaskHandler",
+        ),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "from fleet_core.modules.task.application.ports import TaskRepository",
+        ),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "from fleet_core.modules.task.application.create_task import CreateTaskHandler",
+        ),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "from fleet_core.modules.task.application.dto import CreatedTask",
+        ),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "from fleet_core.modules.task.domain.models import Task",
+        ),
+        ("src/fleet_core/modules/http/application/create_task.py", "import fastapi"),
+        ("src/fleet_core/modules/http/application/create_task.py", "import pydantic"),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "from pathlib import Path",
+        ),
+        (
+            "src/fleet_core/modules/http/presentation/task_controller.py",
+            "import fleet_core.bootstrap",
+        ),
+        (
+            "src/fleet_core/modules/http/application/create_task.py",
+            "import fleet_core.bootstrap",
+        ),
         ("src/fleet_core/modules/task/application/create_task.py", "import fastapi"),
         ("src/fleet_core/modules/task/domain/models.py", "import uvicorn"),
         (
-            "src/fleet_core/entrypoints/http.py",
+            "src/fleet_core/modules/http/infrastructure/app.py",
             "from fleet_core.modules.task.infrastructure.clock import SystemClock",
         ),
-        ("src/fleet_core/entrypoints/http.py", "import pydantic_settings"),
         (
-            "src/fleet_core/modules/task/presentation/handlers.py",
-            "import fleet_core.entrypoints.http",
+            "src/fleet_core/modules/http/infrastructure/app.py",
+            "import pydantic_settings",
+        ),
+        (
+            "src/fleet_core/modules/task/application/create_task.py",
+            "import fleet_core.modules.http.infrastructure.app",
         ),
     ],
 )
 def test_http_architecture_boundaries(
     http_project: Path, tmp_path: Path, relative: str, line: str
 ) -> None:
-    project = copy_with_lint_violation(http_project, tmp_path / "violation", relative, line)
+    project = copy_with_lint_violation(
+        http_project, tmp_path / "violation", relative, line
+    )
     completed = run("uv", "run", "lint-imports", cwd=project, check=False)
     assert completed.returncode != 0
     assert "BROKEN" in completed.stdout
@@ -967,8 +1019,9 @@ def test_http_architecture_boundaries(
 
 @pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
 @pytest.mark.parametrize("interface", ["none", "http"])
-def test_update_from_v1_2_preserves_business_changes(
-    tmp_path: Path, persistence: str, interface: str
+@pytest.mark.parametrize("customization", ["stock", "domain", "retired"])
+def test_update_from_v1_3_preserves_business_changes(
+    tmp_path: Path, persistence: str, interface: str, customization: str
 ) -> None:
     import tarfile
 
@@ -981,7 +1034,7 @@ def test_update_from_v1_2_preserves_business_changes(
         "archive",
         "--format=tar",
         f"--output={archive}",
-        "v1.2.0",
+        "v1.3.0",
         "copier.yml",
         "template",
         cwd=ROOT,
@@ -991,21 +1044,49 @@ def test_update_from_v1_2_preserves_business_changes(
     git(template, "init")
     configure_git(template)
     git(template, "add", "copier.yml", "template")
-    git(template, "commit", "-m", "immutable v1.2.0 source")
-    git(template, "tag", "--no-sign", "v1.2.0")
+    git(template, "commit", "-m", "immutable v1.3.0 source")
+    git(template, "tag", "--no-sign", "v1.3.0")
     project = tmp_path / "business"
-    copy_project(template, project, ref="v1.2.0", persistence=persistence)
+    copy_project(
+        template, project, ref="v1.3.0", persistence=persistence, interface=interface
+    )
+    if customization == "stock":
+        run(TASK, "setup", cwd=project)
+        run(TASK, "check", cwd=project)
     commit_generated_project(project, "generated baseline")
     models = project / "src/fleet_core/modules/task/domain/models.py"
     note = '\n\nBUSINESS_NOTE = "preserved"\n'
-    models.write_text(models.read_text() + note)
-    commit_generated_project(project, "business customization")
+    retired: dict[Path, bytes] = {}
+    if customization == "domain":
+        models.write_text(models.read_text() + note)
+    elif customization == "retired":
+        paths = [
+            project / "src/fleet_core/modules/task/presentation/schemas.py",
+            project / "src/fleet_core/modules/task/presentation/handlers.py",
+            project / "tests/test_handler.py",
+        ]
+        if interface == "http":
+            paths += [
+                project / "src/fleet_core/entrypoints/http.py",
+                project / "src/fleet_core/entrypoints/static/app.js",
+            ]
+        for path in paths:
+            suffix = (
+                "\n// custom browser behavior\n"
+                if path.suffix == ".js"
+                else '\n\nCUSTOM_NOTE = "preserved"\n'
+            )
+            path.write_text(path.read_text() + suffix)
+            retired[path.relative_to(project)] = path.read_bytes()
+    if customization != "stock":
+        commit_generated_project(project, "business customization")
     shutil.rmtree(template / "template")
     copy_template_tree(template / "template")
     shutil.copy2(ROOT / "copier.yml", template / "copier.yml")
-    git(template, "add", "copier.yml", "template")
+    shutil.copytree(ROOT / "migrations", template / "migrations", dirs_exist_ok=True)
+    git(template, "add", "copier.yml", "template", "migrations")
     git(template, "commit", "-m", "HTTP candidate")
-    git(template, "tag", "--no-sign", "v1.3.0")
+    git(template, "tag", "--no-sign", "v1.4.0")
     options = ["-d", "interface=http"] if interface == "http" else []
     run(
         COPIER,
@@ -1013,7 +1094,7 @@ def test_update_from_v1_2_preserves_business_changes(
         "--trust",
         "--defaults",
         "--vcs-ref",
-        "v1.3.0",
+        "v1.4.0",
         *options,
         str(project),
         cwd=tmp_path,
@@ -1021,14 +1102,27 @@ def test_update_from_v1_2_preserves_business_changes(
     )
     assert copier_answers(project)["interface"] == interface
     assert copier_answers(project)["persistence"] == persistence
-    assert copier_answers(project)["_commit"] == "v1.3.0"
+    assert copier_answers(project)["_commit"] == "v1.4.0"
     assert resolved_template_source(project).samefile(template)
-    assert note.strip() in models.read_text()
-    assert_no_update_conflicts(project)
-    run(TASK, "check", cwd=project)
+    if customization == "domain":
+        assert note.strip() in models.read_text()
+    if customization == "retired":
+        for relative, content in retired.items():
+            assert (
+                project / ".template-upgrade-review" / relative
+            ).read_bytes() == content
+        check = run(TASK, "check", cwd=project, check=False)
+        assert check.returncode != 0
+        assert "Customized retired code requires review" in check.stderr
+    else:
+        assert_no_update_conflicts(project)
+        assert not (project / ".template-upgrade-review").exists()
+        run(TASK, "check", cwd=project)
 
 
-def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path: Path) -> None:
+def test_http_wheel_serves_assets_and_business_api(
+    http_project: Path, tmp_path: Path
+) -> None:
     import json
     import socket
     import time
@@ -1041,7 +1135,10 @@ def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path:
     (wheel,) = dist.glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
         for asset in ("index.html", "app.js", "style.css"):
-            assert f"fleet_core/entrypoints/static/{asset}" in archive.namelist()
+            assert (
+                f"fleet_core/modules/http/presentation/static/{asset}"
+                in archive.namelist()
+            )
     environment = tmp_path / "installed"
     run("uv", "venv", str(environment), cwd=tmp_path)
     executable = environment / "bin/python"
@@ -1059,7 +1156,7 @@ def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path:
                 str(executable),
                 "-m",
                 "uvicorn",
-                "fleet_core.entrypoints.http:create_app",
+                "fleet_core.bootstrap:create_http_app",
                 "--factory",
                 "--host",
                 "127.0.0.1",
@@ -1075,7 +1172,9 @@ def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path:
             base = f"http://127.0.0.1:{port}"
             for _ in range(100):
                 try:
-                    with urllib.request.urlopen(base + "/api/hello", timeout=1) as response:
+                    with urllib.request.urlopen(
+                        base + "/api/hello", timeout=1
+                    ) as response:
                         assert json.load(response) == {"message": "Hello, world!"}
                     break
                 except urllib.error.URLError:
@@ -1083,12 +1182,20 @@ def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path:
                     time.sleep(0.1)
             else:
                 pytest.fail(log.read_text())
-            for path in ("/", "/static/app.js", "/static/style.css", "/docs", "/openapi.json"):
+            for path in (
+                "/",
+                "/static/app.js",
+                "/static/style.css",
+                "/docs",
+                "/openapi.json",
+            ):
                 with urllib.request.urlopen(base + path, timeout=5) as response:
                     assert response.status == 200
             request = urllib.request.Request(
                 base + "/api/tasks",
-                data=json.dumps({"workspace_id": "installed", "title": "Wheel task"}).encode(),
+                data=json.dumps(
+                    {"workspace_id": "installed", "title": "Wheel task"}
+                ).encode(),
                 headers={"Content-Type": "application/json"},
             )
             with urllib.request.urlopen(request, timeout=5) as response:

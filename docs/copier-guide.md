@@ -104,3 +104,18 @@ Version `v1.0.0` is the first supported release baseline. Do not use pre-release
 `v0.x` commits or tags as Copier update sources. The update tests archive the real
 `v1.0.0` and `v1.0.1` tags from this repository, so a checkout used for
 verification (including CI) must fetch tags.
+
+## Candidate 1.4.0 path retirement
+
+`_migrations` runs `migrations/v1_4.py` only when an update crosses 1.4.0, in the
+before stage. The command uses `_copier_python`, Copier's own interpreter, so
+Jinja and YAML dependencies come from Copier's environment. The script compares
+retired files against rendered immutable v1.3.0 content. Customized files are
+preserved byte-for-byte under `.template-upgrade-review/`; generated caches are
+ignored. The generated check script blocks while review files remain. Port each
+customization into the new owner, then remove its reviewed backup. Same-path
+conflicts remain governed by Copier's normal merge and check policy.
+
+Include `migrations/` in disposable working-tree source repositories and release
+archives. Test old projects after running their complete checks as well as fresh
+copies, so generated caches do not falsely trigger upgrade review.

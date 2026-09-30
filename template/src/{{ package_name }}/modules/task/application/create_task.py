@@ -5,11 +5,11 @@ from uuid import uuid4
 from {{ package_name }}.modules.task.domain.models import InvalidTaskTitle, Task, TaskTitle
 
 from .dto import CreatedTask, CreateTaskCommand
-from .errors import InvalidTaskTitleError, TaskAlreadyExistsError
+from .errors import InvalidTaskInputError, InvalidTaskTitleError, TaskAlreadyExistsError
 from .ports import Clock, TaskRepository, TaskTitleNotAvailableError
 
 
-class CreateTaskService:
+class CreateTaskHandler:
     def __init__(
         self,
         repository: TaskRepository,
@@ -18,7 +18,9 @@ class CreateTaskService:
         self._repository = repository
         self._clock = clock
 
-    async def execute(self, command: CreateTaskCommand) -> CreatedTask:
+    async def handle(self, command: CreateTaskCommand) -> CreatedTask:
+        if not 1 <= len(command.workspace_id) <= 64:
+            raise InvalidTaskInputError("Workspace ID must contain 1 to 64 characters")
         try:
             title = TaskTitle(command.title)
         except InvalidTaskTitle as error:

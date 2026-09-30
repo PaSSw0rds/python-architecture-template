@@ -12,14 +12,14 @@ repository; business agents should focus on this project's behavior and use
 
 - Organize business code under `modules/<business>`; do not return to global layer buckets.
 - A module's Domain imports only its own Domain and explicitly approved foundations, and remains synchronous and technology-free.
-- A module's Application imports its own Domain only. It owns use cases and Protocol Ports.
+- Task Application imports its own Domain. HTTP Application may call only the public Task Application exports; it cannot import Task internals or Ports.
 - A module's Presentation imports its own Application only.
 - A module's Infrastructure may import its own Application and Domain.
 - Business modules are mutually independent by default. Record interface ownership and dependency direction in an ADR before allowing cross-module collaboration.
 - Shared is domain-neutral, has responsibility-revealing names, and never imports business modules or their Infrastructure Adapters. Similar code alone does not justify moving it to Shared.
 - Do not create Shared Utils, Helpers, Managers, Common modules, base services, universal exception systems, or speculative resource wrappers.
 - Bootstrap is the only module that assembles all layers. The object it returns exposes use-case handlers. Concrete adapters stay inside Bootstrap.
-- Presentation and Infrastructure never import one another.
+- HTTP Infrastructure may register HTTP Presentation. Task has no Presentation layer.
 
 Run `task architecture` after changing package structure. New top-level areas, business modules, and module layers must be added to the architecture decision and exhaustive contracts deliberately. The steps for adding a module are in `docs/architecture.md`. Document why every new Shared component cannot belong to an existing business module.
 
@@ -56,8 +56,8 @@ Run `task architecture` after changing package structure. New top-level areas, b
 {% if interface == 'http' %}
 ## HTTP
 
-- `entrypoints` owns process transport wiring and lifespan, not business composition.
-- Task HTTP routes belong to Task Presentation; inject handlers without importing Bootstrap.
-- Keep FastAPI and Uvicorn out of Domain and Application.
+- HTTP Infrastructure creates FastAPI and registers its Presentation. Bootstrap injects the lifespan and HTTP Application.
+- HTTP Controllers call HTTP Application; only HTTP Application imports Task public exports. Task never imports HTTP.
+- Keep FastAPI, Uvicorn and Pydantic out of all Domain and Application code.
 - Serve static assets from the package; preserve installation and wheel support.
 {% endif %}

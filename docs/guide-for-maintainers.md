@@ -78,3 +78,9 @@ the wheel, real HTTP startup, and business request success/conflict/validation.
 For 1.3.0, update disposable projects from immutable v1.2.0 both with the default
 `interface=none` and with explicit `interface=http`; preserve business changes and
 Copier provenance. No filesystem migration is needed.
+
+For candidate 1.4.0, verify fresh copies of all four interface/persistence choices
+and upgrades from immutable v1.3.0, including customized retired paths. Native
+Copier version-gated migrations preserve these files for explicit review. Include
+`migrations/` when building a temporary working-tree source. Verify wheel assets,
+HTTP startup/shutdown and browser interactions before acceptance.

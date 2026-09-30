@@ -12,13 +12,13 @@ bootstrap -> settings
           -> shared
 ```
 
-The arrows indicate allowed dependencies, not required imports. Each business module owns its Domain, Application, Presentation, and Infrastructure code, but creates only the layers it needs. Domain depends only on its own Domain and approved foundations. Application depends on its own Domain. Presentation depends only on its own Application. Infrastructure may depend on its own Application and Domain. Bootstrap is the composition root and may import every layer. Presentation and Infrastructure remain independent adapters.
+The arrows indicate allowed dependencies, not required imports. Each business module owns its Domain, Application, Presentation, and Infrastructure code, but creates only the layers it needs. Domain depends only on its own Domain and approved foundations. Application depends on its own Domain. Presentation depends only on its own Application. Infrastructure may depend on its own Application and Domain. Bootstrap is the composition root and may import every layer. Task Infrastructure is a technical adapter; HTTP Infrastructure registers Presentation.
 
-Import Linter enforces the package root, the declared mutually independent business modules, and each module's internal layers with container-based exhaustive contracts. Additional forbidden contracts remove dependencies that broad ordering would otherwise allow, such as Presentation importing Domain directly or Shared importing a business module.
+Import Linter enforces the package root, the declared modules and approved collaboration direction, and each module's internal layers with container-based exhaustive contracts. Additional forbidden contracts remove dependencies that broad ordering would otherwise allow, such as Presentation importing Domain directly or Shared importing a business module.
 
 ## Business modules and Shared Kernel
 
-Business modules are mutually independent by default. Direct imports of another module's internal Domain, Application Service, Presentation, or Infrastructure code are prohibited. A real cross-module requirement must first define interface ownership and dependency direction in an ADR; the template does not speculate with an event bus or public API framework.
+Business modules are independent unless an explicit public entry and direction are approved. HTTP Application calling Task Application is the declared exception. Direct imports of another module's internal Domain, Application Service, Presentation, or Infrastructure code are prohibited. A real cross-module requirement must first define interface ownership and dependency direction in an ADR; the template does not speculate with an event bus or public API framework.
 
 `shared` is a small, domain-neutral Shared Kernel, not a miscellaneous directory. A component belongs there only when it is genuinely cross-business, has a precise responsibility, and cannot naturally belong to an existing module. Similar code in two places is not by itself evidence for sharing. Shared must never depend on a business module or its Infrastructure Adapter. Generic Utils, Helpers, Managers, Common modules, base services, universal exception hierarchies, and speculative resource wrappers are rejected.
 
@@ -66,7 +66,7 @@ Domain code is synchronous. Application Services may be asynchronous because Por
 
 Configuration is part of every generated project (ADR 0004). The top-level `settings.py` holds only application-wide values (`environment`, `log_level`, and in the SQLAlchemy variant `database`). A module that needs its own values declares them in `modules/<business>/config.py`; `config` sits below Presentation and Infrastructure and above Application in the module's layer contract. Bootstrap defines the single `AppSettings(BaseSettings)` loader, applies explicit per-field module-over-global precedence, and injects plain values. In the SQLAlchemy variant, Task reuses the application-wide database URL unless its module config sets `database_url`. That override replaces only the connection URL; echo, pool, and schema-creation options stay global. Bootstrap selects the effective URL for the one engine without exposing settings to Domain or Application. Only Bootstrap imports `pydantic_settings`; business modules and Shared cannot import `settings`, and `settings` cannot import modules.
 
-Presentation uses Pydantic v2 schemas to parse and serialize caller data. Domain and Application never import Pydantic.
+HTTP Presentation uses Pydantic v2 schemas to parse and serialize caller data. Domain and Application never import Pydantic.
 
 ## Optional persistence
 
@@ -76,15 +76,38 @@ The `persistence` Copier question selects `none` (default, in-memory adapter) or
 
 `template/` is the Copier source. Files outside it document and test the template itself. Rendered projects are standalone and contain no runtime dependency on the template repository.
 
-## HTTP entrypoint boundary
+## Task and HTTP module boundary
 
-The optional `entrypoints` area sits above Bootstrap and business modules. Its
-FastAPI application factory explicitly registers Task's Presentation router and
-serves package-owned static assets. Lifespan calls Bootstrap once to create the
-business application, injects its existing CreateTaskHandler through a typed
-getter, and releases the application on shutdown. SQLAlchemy engines remain owned
-by Bootstrap. Task routes never import Bootstrap or Infrastructure. No business
-composition is duplicated in the entrypoint, and no automatic module discovery
-or generic controller framework is used. Domain and Application cannot depend on
-FastAPI or Uvicorn. The Hello World route has no business responsibility and stays
-in the entrypoint. Presentation schemas and handlers remain usable without HTTP.
+Task owns the complete creation use case. Its public entry is
+`modules.task.application`: `CreateTaskHandler`, `CreateTaskCommand`, `CreatedTask`,
+`InvalidTaskInputError`, `InvalidTaskTitleError`, and `TaskAlreadyExistsError`. Call
+`await handler.handle(CreateTaskCommand(workspace_id, title))` to obtain `CreatedTask`.
+The Handler validates workspace IDs and normalizes and validates titles through Domain, persists atomically
+through its Repository Port, maps expected errors, and returns primitive fields
+and a datetime. Domain entities, Value Objects and UUID objects stay inside Task.
+Task has no Presentation layer or dependency on HTTP.
+
+When HTTP is selected, dependencies follow:
+
+```text
+HTTP Controller -> HTTP Application -> Task Application public API
+                                    -> Task Domain + Repository Port
+Bootstrap -> HTTP Infrastructure + HTTP Application + Task Handler + adapters
+```
+
+HTTP Infrastructure builds FastAPI, registers Presentation routes, and mounts
+`modules/http/presentation/static`. It receives the lifespan and dependency getter
+from Bootstrap. Presentation owns structural Pydantic validation, request IDs,
+ContextVar cleanup, status codes and JSON mapping. HTTP Application accepts ordinary
+parameters, constructs the Task command, and maps success, conflict and invalid
+input into a plain result containing the existing `CreatedTask`; it has no FastAPI,
+Pydantic, status codes or filesystem paths. Homepage and Hello World stay in
+Controllers because they need no application workflow.
+
+Only HTTP Application may import Task, through `modules.task.application` public
+exports. HTTP other layers cannot import Task. Imports of Task internal submodules,
+including its Repository Port, are forbidden. Task cannot depend on HTTP. HTTP
+Infrastructure may register its own Presentation; other dependencies point inward.
+Bootstrap owns composition, environment settings and engine shutdown. The HTTP
+factory is `bootstrap:create_http_app`; there is no top-level `entrypoints` area.
+URL paths, JSON shape, 201/409/422 responses and page interactions are preserved.

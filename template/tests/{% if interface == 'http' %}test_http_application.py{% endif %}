@@ -1,0 +1,58 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from {{ package_name }}.modules.http.application.create_task import CreateTask, CreateTaskResult
+from {{ package_name }}.modules.task.application import CreateTaskHandler
+from {{ package_name }}.modules.task.domain.models import Task
+{%- if persistence == 'sqlalchemy' %}
+from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
+    SqlAlchemyTaskRepository,
+)
+
+type TaskStore = SqlAlchemyTaskRepository
+{%- else %}
+from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
+
+type TaskStore = InMemoryTaskRepository
+
+
+@pytest.fixture
+def repository() -> TaskStore:
+    return InMemoryTaskRepository()
+{%- endif %}
+
+
+class FixedClock:
+    def now(self) -> datetime:
+        return datetime(2026, 1, 2, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_http_application_calls_real_task_handler(repository: TaskStore) -> None:
+    use_case = CreateTask(CreateTaskHandler(repository, FixedClock()))
+    created = await use_case.execute("demo", "  Review   design ")
+    assert created.status == "created"
+    assert created.task is not None
+    assert created.task.title == "Review design"
+    assert created.task.created_at == FixedClock().now()
+    assert await use_case.execute("demo", "review design") == CreateTaskResult(status="conflict")
+    assert await use_case.execute("demo", " ") == CreateTaskResult(
+        status="invalid", detail="Task title must not be empty"
+    )
+    invalid_workspace = await use_case.execute("", "Title")
+    assert invalid_workspace.status == "invalid"
+    assert invalid_workspace.detail == "Workspace ID must contain 1 to 64 characters"
+    assert len(await repository.list_tasks()) == 1
+
+
+class ExplodingRepository:
+    async def create_if_title_available(self, task: Task, uniqueness_key: str) -> None:
+        raise RuntimeError("private storage detail")
+
+
+@pytest.mark.asyncio
+async def test_http_application_does_not_swallow_unexpected_errors() -> None:
+    use_case = CreateTask(CreateTaskHandler(ExplodingRepository(), FixedClock()))
+    with pytest.raises(RuntimeError, match="private storage detail"):
+        await use_case.execute("demo", "Title")

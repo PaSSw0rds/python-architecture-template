@@ -1,0 +1,45 @@
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import cast
+
+import pytest
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+
+from {{ package_name }}.modules.http.application.create_task import CreateTask, CreateTaskResult
+from {{ package_name }}.modules.http.presentation.schemas import CreateTaskRequest
+from {{ package_name }}.modules.http.presentation.task_controller import (
+    create_router,
+    current_request_id,
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["created", "error", "cancelled"])
+async def test_controller_restores_context(outcome: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str | None] = []
+
+    async def execute(_self: CreateTask, workspace_id: str, title: str) -> CreateTaskResult:
+        seen.append(current_request_id())
+        if outcome == "error":
+            raise RuntimeError("private")
+        if outcome == "cancelled":
+            raise asyncio.CancelledError
+        return CreateTaskResult(status="conflict")
+
+    monkeypatch.setattr(CreateTask, "execute", execute)
+    # The injected instance is used only through the patched method.
+    use_case = object.__new__(CreateTask)
+    router = create_router(lambda: use_case)
+    endpoint = cast(
+        Callable[[CreateTaskRequest], Awaitable[JSONResponse]],
+        cast(APIRoute, router.routes[0]).endpoint,
+    )
+    payload = CreateTaskRequest(workspace_id="demo", title="Title")
+    if outcome == "created":
+        assert (await endpoint(payload)).status_code == 409
+    else:
+        with pytest.raises(RuntimeError if outcome == "error" else asyncio.CancelledError):
+            await endpoint(payload)
+    assert len(seen) == 1 and seen[0] is not None
+    assert current_request_id() is None

@@ -29,7 +29,7 @@ task check
 - `modules/<business>/domain`: pure entities, values, and business rules owned by one business module.
 - `modules/<business>/application`: use cases, DTOs, errors, and Protocol Ports.
 - `modules/<business>/infrastructure`: concrete technical Adapters.
-- `modules/<business>/presentation`: framework-independent input/output mapping.
+- `modules/<business>/presentation`: protocol input/output mapping (HTTP only in this template).
 - `modules/<business>/config.py`: settings owned by one module, created only when needed.
 - `shared`: a deliberately small, domain-neutral Shared Kernel; it is not a utilities directory.
 - `settings.py`: global, application-wide settings.
@@ -70,7 +70,7 @@ Open http://127.0.0.1:8000/ for the demo page and `/docs` for interactive API do
 `{"workspace_id": "demo", "title": "My first task"}` and invokes the existing
 CreateTaskHandler. Results use CreateTaskResponse: created (201), conflict (409),
 or invalid title (422). Structural validation uses FastAPI's standard 422 detail
-array. Each handler response includes a server-generated request ID. Unexpected
+array. Each HTTP use-case response includes a server-generated request ID. Unexpected
 failures return 500 without exposing exception details. `/openapi.json` describes
 the API for tools. The page uses same-origin requests and requires no frontend build.
 
@@ -79,6 +79,43 @@ The SQLAlchemy variant requires database configuration from `.env` or the enviro
 For another address, port, or development reload, run:
 
 ```bash
-uv run uvicorn {{ package_name }}.entrypoints.http:create_app --factory --host 0.0.0.0 --port 8080 --reload
+uv run uvicorn {{ package_name }}.bootstrap:create_http_app --factory --host 0.0.0.0 --port 8080 --reload
 ```
 {% endif %}
+
+## Python use-case API (template 1.4.0)
+
+Import `CreateTaskCommand` and `CreatedTask` from `{{ package_name }}.modules.task.application`.
+Bootstrap exposes the Application Handler directly:
+
+```python
+{% if persistence == 'sqlalchemy' -%}
+from {{ package_name }}.bootstrap import open_application
+from {{ package_name }}.modules.task.application import CreateTaskCommand
+
+
+async def example() -> None:
+    async with open_application() as application:
+        created = await application.create_task.handle(CreateTaskCommand("demo", "Ship template"))
+        print(created.title)
+{%- else -%}
+from {{ package_name }}.bootstrap import build_application
+from {{ package_name }}.modules.task.application import CreateTaskCommand
+
+
+async def example() -> None:
+    application = build_application()
+    created = await application.create_task.handle(CreateTaskCommand("demo", "Ship template"))
+    print(created.title)
+{%- endif %}
+```
+
+This replaces `CreateTaskService.execute(command)` and the former Presentation
+Handler's `handle(payload, request_id)`. Expected invalid titles and conflicts raise
+Task use-case errors; Python callers choose their own mapping. HTTP Application
+maps those errors for its Controllers. No HTTP framework is required for this API.
+
+On upgrading from v1.3.0, customized retired Presentation or entrypoint files are
+preserved under `.template-upgrade-review/`. `task check` blocks until you port the
+changes into their new owners and remove reviewed backup files. Ordinary Copier
+conflicts must also be resolved. Provenance remains in `.copier-answers.yml`.

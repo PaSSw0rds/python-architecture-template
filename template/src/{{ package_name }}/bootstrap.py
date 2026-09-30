@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-{%- if persistence == 'sqlalchemy' %}
+{%- if persistence == 'sqlalchemy' or interface == 'http' %}
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 {%- endif %}
@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from typing import Self
 {%- endif %}
 
+{% if interface == 'http' -%}
+from fastapi import FastAPI
+{% endif -%}
 {% if persistence == 'sqlalchemy' -%}
 from pydantic import SecretStr, model_validator
 {% endif -%}
@@ -18,7 +21,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 {%- endif %}
 
-from {{ package_name }}.modules.task.application.create_task import CreateTaskService
+{% if interface == 'http' -%}
+from {{ package_name }}.modules.http.application.create_task import CreateTask
+from {{ package_name }}.modules.http.infrastructure.app import create_app
+{% endif -%}
+from {{ package_name }}.modules.task.application import CreateTaskHandler
 from {{ package_name }}.modules.task.application.ports import TaskRepository
 from {{ package_name }}.modules.task.config import TaskConfig
 from {{ package_name }}.modules.task.infrastructure.clock import SystemClock
@@ -30,7 +37,6 @@ from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import
 {%- else %}
 from {{ package_name }}.modules.task.infrastructure.repositories import InMemoryTaskRepository
 {%- endif %}
-from {{ package_name }}.modules.task.presentation.handlers import CreateTaskHandler
 from {{ package_name }}.settings import {% if persistence == 'sqlalchemy' %}DatabaseSettings, {% endif %}GlobalSettings, LogLevel
 
 _logger = logging.getLogger(__name__)
@@ -92,8 +98,7 @@ class Application:
 
 
 def _compose(repository: TaskRepository) -> Application:
-    service = CreateTaskService(repository, SystemClock())
-    return Application(create_task=CreateTaskHandler(service))
+    return Application(create_task=CreateTaskHandler(repository, SystemClock()))
 {%- if persistence == 'sqlalchemy' %}
 
 
@@ -137,4 +142,37 @@ def build_application(settings: AppSettings | None = None) -> Application:
     application = _compose(InMemoryTaskRepository())
     _logger.info("Application built for environment %s", settings.environment)
     return application
+{%- endif %}
+
+{%- if interface == 'http' %}
+
+
+def create_http_app() -> FastAPI:
+    use_case: CreateTask | None = None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        nonlocal use_case
+{%- if persistence == 'sqlalchemy' %}
+        async with open_application() as application:
+            use_case = CreateTask(application.create_task)
+            try:
+                yield
+            finally:
+                use_case = None
+{%- else %}
+        application = build_application()
+        use_case = CreateTask(application.create_task)
+        try:
+            yield
+        finally:
+            use_case = None
+{%- endif %}
+
+    def get_use_case() -> CreateTask:
+        if use_case is None:
+            raise RuntimeError("Application lifespan has not started")
+        return use_case
+
+    return create_app(lifespan, get_use_case)
 {%- endif %}

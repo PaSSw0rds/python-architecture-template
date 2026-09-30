@@ -16,6 +16,10 @@ _exclude:
   - .venv
 _envops:
   undefined: jinja2.StrictUndefined
+_migrations:
+  - version: 1.4.0
+    command: ["{{ _copier_python }}", "{{ _copier_conf.src_path }}/migrations/v1_4.py", "{{ _copier_conf.src_path }}"]
+    when: "{{ _stage == 'before' }}"
 _tasks:
   - command: uv lock
     when: "{{ _copier_operation in ['copy', 'update'] }}"

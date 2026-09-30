@@ -31,6 +31,9 @@ def iter_project_files() -> Iterator[Path]:
 
 
 def ensure_no_conflicts() -> None:
+    review = ROOT / ".template-upgrade-review"
+    if review.exists() and any(path.is_file() for path in review.rglob("*")):
+        raise SystemExit("Customized retired code requires review: .template-upgrade-review")
     git = subprocess.run(
         ["git", "diff", "--name-only", "--diff-filter=U"],
         cwd=ROOT,

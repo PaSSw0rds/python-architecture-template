@@ -1,4 +1,4 @@
-"""Caller-facing data boundary for Task requests and responses."""
+"""HTTP request and response serialization."""
 
 from __future__ import annotations
 

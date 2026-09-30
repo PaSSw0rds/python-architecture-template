@@ -13,6 +13,7 @@ from sqlalchemy.engine import Engine
 {%- endif %}
 
 from {{ package_name }}.bootstrap import AppSettings, {% if persistence == 'sqlalchemy' %}open_application{% else %}build_application{% endif %}
+from {{ package_name }}.modules.task.application import CreateTaskCommand{% if persistence == 'sqlalchemy' %}, TaskAlreadyExistsError{% endif %}
 from {{ package_name }}.modules.task.config import TaskConfig
 {%- if persistence == 'sqlalchemy' %}
 from {{ package_name }}.settings import DatabaseSettings
@@ -59,18 +60,12 @@ async def test_composed_application_runs_create_task_end_to_end(
 ) -> None:
     async with open_application(settings_for(database_url)) as application:
         response = await application.create_task.handle(
-            {"workspace_id": "workspace-1", "title": "Ship template"},
-            "request-1",
+            CreateTaskCommand("workspace-1", "Ship template"),
         )
-        conflict = await application.create_task.handle(
-            {"workspace_id": "workspace-1", "title": "ship TEMPLATE"},
-            "request-2",
-        )
+        with pytest.raises(TaskAlreadyExistsError):
+            await application.create_task.handle(CreateTaskCommand("workspace-1", "ship TEMPLATE"))
 
-    assert response.status == "created"
-    assert response.task is not None
-    assert response.task.title == "Ship template"
-    assert conflict.status == "conflict"
+    assert response.title == "Ship template"
     assert len(disposed_engines) == 1
 
 
@@ -118,13 +113,10 @@ async def test_composed_application_runs_create_task_end_to_end() -> None:
     application = build_application(AppSettings.model_validate({}))
 
     response = await application.create_task.handle(
-        {"workspace_id": "workspace-1", "title": "Ship template"},
-        "request-1",
+        CreateTaskCommand("workspace-1", "Ship template"),
     )
 
-    assert response.status == "created"
-    assert response.task is not None
-    assert response.task.title == "Ship template"
+    assert response.title == "Ship template"
 
 
 def test_bootstrap_applies_global_and_module_log_levels() -> None:

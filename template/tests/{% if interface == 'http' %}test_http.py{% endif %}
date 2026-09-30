@@ -12,8 +12,8 @@ from httpx import Client
 from sqlalchemy.ext.asyncio import AsyncEngine
 {%- endif %}
 
-from {{ package_name }}.entrypoints.http import create_app
-from {{ package_name }}.modules.task.presentation.handlers import CreateTaskHandler
+from {{ package_name }}.bootstrap import create_http_app as create_app
+from {{ package_name }}.modules.task.application import CreateTaskHandler
 
 
 @pytest.fixture

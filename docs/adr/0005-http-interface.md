@@ -1,6 +1,6 @@
 # ADR 0005: Optional FastAPI HTTP interface
 
-Status: Accepted
+Status: Accepted; ownership refined by ADR 0006
 
 ## Context
 
@@ -11,10 +11,9 @@ remain independently useful. Admin panels and user systems are not required.
 ## Decision
 
 Use native Copier `interface=none|http`, defaulting to `none`. The HTTP variant
-uses FastAPI and Uvicorn. `entrypoints` owns HTTP factory, static assets and lifespan;
-Bootstrap remains the business composition root and sole settings loader. The
-entrypoint injects a typed handler getter into Task Presentation's explicit router.
-Routes reuse CreateTaskHandler and map its result to HTTP status codes. Domain and
+uses FastAPI and Uvicorn. HTTP owns factory, static assets, Controllers and protocol
+mapping. Bootstrap owns composition and lifespan. Controllers call HTTP Application,
+which calls the Task public Application Handler (see ADR 0006). Domain and
 Application remain framework-free. Static assets ship in the Python wheel.
 
 ## Consequences
