@@ -69,3 +69,12 @@ without rerunning the test suite. It never moves an existing release tag.
 
 See `docs/copier-guide.md` for Copier-native configuration decisions, validation,
 provenance, trusted execution, and update compatibility.
+
+## HTTP generation and compatibility
+
+Use `-d interface=http` for the FastAPI/static-page variant. Test both persistence
+choices with and without HTTP. Validate conditional dependencies, static assets in
+the wheel, real HTTP startup, and business request success/conflict/validation.
+For 1.3.0, update disposable projects from immutable v1.2.0 both with the default
+`interface=none` and with explicit `interface=http`; preserve business changes and
+Copier provenance. No filesystem migration is needed.

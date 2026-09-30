@@ -18,6 +18,7 @@ task check
 
 | Question | Values | Default | Effect |
 |---|---|---|---|
+| `interface` | `none`, `http` | `none` | `http` adds FastAPI, static frontend, Hello World and CreateTask APIs; start with `task http` |
 | `persistence` | `none`, `sqlalchemy` | `none` | `sqlalchemy` replaces the in-memory adapter with an async SQLAlchemy 2.x Task repository, aiosqlite, global database settings with an optional Task URL override, and an engine owned by Bootstrap |
 
 Every project includes typed settings (Pydantic v2 and pydantic-settings) and Pydantic request/response schemas. Pass `-d persistence=sqlalchemy` to `copier copy` or `copier update` to select the SQLAlchemy stack. Schema migrations (Alembic) are not included; see [ADR 0004](docs/adr/0004-settings-and-optional-persistence.md).
@@ -35,8 +36,8 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 1.2.0. After CI succeeds on `main`, the release workflow
-creates the matching immutable `v1.2.0` tag if it does not already exist. `v1.0.0`
+Current template version: 1.3.0. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.3.0` tag if it does not already exist. `v1.0.0`
 is the first supported release baseline; pre-release `v0.x` history is not an
 update source. Projects generated from `v1.0.x` update without a migration: the
 `persistence` answer defaults to `none`. Projects generated from `v1.1.0` keep
@@ -58,10 +59,19 @@ task check
 ```
 
 The daily integration suite validates Copier configuration and rendered structure,
-runs the complete generated-project check once for each `persistence` choice,
+runs the complete generated-project check for all four `interface × persistence` combinations,
 proves representative architecture violations fail, and exercises one Git-backed
 base-to-next update. Release-specific compatibility checks are designed for the
 actual source and target releases instead of accumulating in the daily suite.
 
 Run `task --list` to see the public maintenance commands and their descriptions.
 Go Task is a development prerequisite; it is not a generated-project runtime dependency.
+
+## HTTP variant (1.3.0)
+
+Pass `-d interface=http` to Copier copy or update. After setup, copy `.env.example`
+to `.env` and run `task http`. The demo at http://127.0.0.1:8000/ calls Hello World
+and the existing CreateTask business handler; API documentation is at `/docs`.
+Existing projects default to `interface=none` when updating from v1.2.0. No path
+migration is required. Static frontend and API share one origin; authentication,
+admin panels, CORS, task listing, and deployment configuration are not included.

@@ -7,6 +7,10 @@ requires-python = ">=3.12"
 dependencies = [
   "pydantic>=2.11,<3",
   "pydantic-settings>=2.10,<3",
+{%- if interface == 'http' %}
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+{%- endif %}
 {%- if persistence == 'sqlalchemy' %}
   "aiosqlite>=0.21,<1",
   "sqlalchemy[asyncio]>=2.0.40,<2.1",
@@ -15,6 +19,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+{%- if interface == 'http' %}
+  "httpx>=0.28,<1",
+{%- endif %}
   "import-linter>=2.1,<3",
   "pyright>=1.1.400,<2",
   "pytest>=8.3,<9",
@@ -58,12 +65,32 @@ name = "Only declared top-level architecture areas exist"
 type = "layers"
 containers = ["{{ package_name }}"]
 layers = [
+{%- if interface == 'http' %}
+  "entrypoints",
+{%- endif %}
   "bootstrap",
   "settings",
   "modules",
   "shared",
 ]
 exhaustive = true
+{%- if interface == 'http' %}
+
+[[tool.importlinter.contracts]]
+name = "HTTP entrypoints use Bootstrap and Presentation only"
+type = "forbidden"
+source_modules = ["{{ package_name }}.entrypoints"]
+forbidden_modules = [
+  "{{ package_name }}.settings",
+  "{{ package_name }}.shared",
+  "{{ package_name }}.modules.task.config",
+  "{{ package_name }}.modules.task.infrastructure",
+  "{{ package_name }}.modules.task.application",
+  "{{ package_name }}.modules.task.domain",
+  "pydantic_settings",
+]
+allow_indirect_imports = true
+{%- endif %}
 
 [[tool.importlinter.contracts]]
 name = "Global settings do not depend on business modules"
@@ -156,6 +183,10 @@ source_modules = [
   "{{ package_name }}.modules.task.application",
 ]
 forbidden_modules = [
+{%- if interface == 'http' %}
+  "fastapi",
+  "uvicorn",
+{%- endif %}
   "pydantic",
   "pydantic_settings",
 {%- if persistence == 'sqlalchemy' %}

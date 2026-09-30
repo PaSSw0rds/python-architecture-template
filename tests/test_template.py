@@ -90,9 +90,12 @@ def copy_project(
     *,
     ref: str = TEST_BASE_REF,
     persistence: str | None = None,
+    interface: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
     data = ["-d", "project_name=Fleet Planner", "-d", "package_name=fleet_core"]
+    if interface is not None:
+        data += ["-d", f"interface={interface}"]
     if persistence is not None:
         data += ["-d", f"persistence={persistence}"]
     return run(
@@ -345,6 +348,8 @@ def test_interactive_cli_reprompts_after_invalid_project_name(tmp_path: Path) ->
     child.expect("One-line project description")
     child.sendline("")
     child.expect("Task persistence stack")
+    child.sendline("")
+    child.expect("Application interface")
     child.sendline("")
     child.expect(pexpect.EOF)
     child.close()
@@ -901,3 +906,198 @@ def _text_lines(path: Path) -> list[str]:
         return path.read_text(encoding="utf-8").splitlines()
     except UnicodeDecodeError:
         return []
+
+
+@pytest.fixture(scope="module", params=["none", "sqlalchemy"])
+def http_project(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    base = tmp_path_factory.mktemp(f"http-{request.param}")
+    template = base / "template-repository"
+    project = base / "project"
+    make_template_repository(template)
+    copy_project(template, project, persistence=request.param, interface="http")
+    return project
+
+
+def test_http_project_passes_all_checks(http_project: Path) -> None:
+    assert TASK is not None
+    assert copier_answers(http_project)["interface"] == "http"
+    assert (http_project / "src/fleet_core/entrypoints/static/index.html").is_file()
+    assert "http" in run(TASK, "--list", cwd=http_project).stdout
+    run(TASK, "setup", cwd=http_project)
+    completed = run(TASK, "check", cwd=http_project)
+    assert "0 broken" in completed.stdout
+
+
+def test_non_http_project_has_no_web_stack(generated_project: Path) -> None:
+    assert copier_answers(generated_project)["interface"] == "none"
+    assert not (generated_project / "src/fleet_core/entrypoints").exists()
+    assert not (generated_project / "src/fleet_core/modules/task/presentation/http.py").exists()
+    dependencies = tomllib.loads((generated_project / "pyproject.toml").read_text())["project"][
+        "dependencies"
+    ]
+    assert not any(name.startswith(("fastapi", "uvicorn")) for name in dependencies)
+    tasks = yaml.safe_load((generated_project / "Taskfile.yml").read_text())["tasks"]
+    assert "http" not in tasks
+
+
+@pytest.mark.parametrize(
+    ("relative", "line"),
+    [
+        ("src/fleet_core/modules/task/application/create_task.py", "import fastapi"),
+        ("src/fleet_core/modules/task/domain/models.py", "import uvicorn"),
+        (
+            "src/fleet_core/entrypoints/http.py",
+            "from fleet_core.modules.task.infrastructure.clock import SystemClock",
+        ),
+        ("src/fleet_core/entrypoints/http.py", "import pydantic_settings"),
+        (
+            "src/fleet_core/modules/task/presentation/handlers.py",
+            "import fleet_core.entrypoints.http",
+        ),
+    ],
+)
+def test_http_architecture_boundaries(
+    http_project: Path, tmp_path: Path, relative: str, line: str
+) -> None:
+    project = copy_with_lint_violation(http_project, tmp_path / "violation", relative, line)
+    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
+    assert completed.returncode != 0
+    assert "BROKEN" in completed.stdout
+
+
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+@pytest.mark.parametrize("interface", ["none", "http"])
+def test_update_from_v1_2_preserves_business_changes(
+    tmp_path: Path, persistence: str, interface: str
+) -> None:
+    import tarfile
+
+    assert COPIER is not None and TASK is not None
+    template = tmp_path / "template-repository"
+    template.mkdir()
+    archive = tmp_path / "release.tar"
+    run(
+        "git",
+        "archive",
+        "--format=tar",
+        f"--output={archive}",
+        "v1.2.0",
+        "copier.yml",
+        "template",
+        cwd=ROOT,
+    )
+    with tarfile.open(archive) as source:
+        source.extractall(template, filter="data")
+    git(template, "init")
+    configure_git(template)
+    git(template, "add", "copier.yml", "template")
+    git(template, "commit", "-m", "immutable v1.2.0 source")
+    git(template, "tag", "--no-sign", "v1.2.0")
+    project = tmp_path / "business"
+    copy_project(template, project, ref="v1.2.0", persistence=persistence)
+    commit_generated_project(project, "generated baseline")
+    models = project / "src/fleet_core/modules/task/domain/models.py"
+    note = '\n\nBUSINESS_NOTE = "preserved"\n'
+    models.write_text(models.read_text() + note)
+    commit_generated_project(project, "business customization")
+    shutil.rmtree(template / "template")
+    copy_template_tree(template / "template")
+    shutil.copy2(ROOT / "copier.yml", template / "copier.yml")
+    git(template, "add", "copier.yml", "template")
+    git(template, "commit", "-m", "HTTP candidate")
+    git(template, "tag", "--no-sign", "v1.3.0")
+    options = ["-d", "interface=http"] if interface == "http" else []
+    run(
+        COPIER,
+        "update",
+        "--trust",
+        "--defaults",
+        "--vcs-ref",
+        "v1.3.0",
+        *options,
+        str(project),
+        cwd=tmp_path,
+        env=git_identity_env(),
+    )
+    assert copier_answers(project)["interface"] == interface
+    assert copier_answers(project)["persistence"] == persistence
+    assert copier_answers(project)["_commit"] == "v1.3.0"
+    assert resolved_template_source(project).samefile(template)
+    assert note.strip() in models.read_text()
+    assert_no_update_conflicts(project)
+    run(TASK, "check", cwd=project)
+
+
+def test_http_wheel_serves_assets_and_business_api(http_project: Path, tmp_path: Path) -> None:
+    import json
+    import socket
+    import time
+    import urllib.error
+    import urllib.request
+    import zipfile
+
+    dist = tmp_path / "dist"
+    run("uv", "build", "--wheel", "--out-dir", str(dist), cwd=http_project)
+    (wheel,) = dist.glob("*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        for asset in ("index.html", "app.js", "style.css"):
+            assert f"fleet_core/entrypoints/static/{asset}" in archive.namelist()
+    environment = tmp_path / "installed"
+    run("uv", "venv", str(environment), cwd=tmp_path)
+    executable = environment / "bin/python"
+    run("uv", "pip", "install", "--python", str(executable), str(wheel), cwd=tmp_path)
+    env = os.environ.copy()
+    env["FLEET_CORE_DATABASE__URL"] = f"sqlite+aiosqlite:///{tmp_path / 'installed.db'}"
+    env["FLEET_CORE_DATABASE__CREATE_SCHEMA"] = "true"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    log = tmp_path / "server.log"
+    with log.open("w") as output:
+        server = subprocess.Popen(
+            [
+                str(executable),
+                "-m",
+                "uvicorn",
+                "fleet_core.entrypoints.http:create_app",
+                "--factory",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            cwd=tmp_path,
+            env=env,
+            stdout=output,
+            stderr=output,
+        )
+        try:
+            base = f"http://127.0.0.1:{port}"
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(base + "/api/hello", timeout=1) as response:
+                        assert json.load(response) == {"message": "Hello, world!"}
+                    break
+                except urllib.error.URLError:
+                    assert server.poll() is None, log.read_text()
+                    time.sleep(0.1)
+            else:
+                pytest.fail(log.read_text())
+            for path in ("/", "/static/app.js", "/static/style.css", "/docs", "/openapi.json"):
+                with urllib.request.urlopen(base + path, timeout=5) as response:
+                    assert response.status == 200
+            request = urllib.request.Request(
+                base + "/api/tasks",
+                data=json.dumps({"workspace_id": "installed", "title": "Wheel task"}).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(request, timeout=5) as response:
+                assert response.status == 201
+                assert json.load(response)["task"]["title"] == "Wheel task"
+            with pytest.raises(urllib.error.HTTPError) as conflict:
+                urllib.request.urlopen(request, timeout=5)
+            assert conflict.value.code == 409
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+    assert "Application shutdown complete" in log.read_text()

@@ -31,3 +31,10 @@ tasks:
     desc: Run the complete project quality check
     cmds:
       - uv run python scripts/check.py
+
+{% if interface == 'http' %}
+  http:
+    desc: Start the HTTP Web service
+    cmds:
+      - uv run uvicorn {{ package_name }}.entrypoints.http:create_app --factory --host 127.0.0.1 --port 8000
+{% endif %}

@@ -52,3 +52,12 @@ Run `task architecture` after changing package structure. New top-level areas, b
 - Preserve cancellation propagation.
 - Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.
 - Ports must document lifecycle and atomicity guarantees that Adapters are required to implement.
+
+{% if interface == 'http' %}
+## HTTP
+
+- `entrypoints` owns process transport wiring and lifespan, not business composition.
+- Task HTTP routes belong to Task Presentation; inject handlers without importing Bootstrap.
+- Keep FastAPI and Uvicorn out of Domain and Application.
+- Serve static assets from the package; preserve installation and wheel support.
+{% endif %}

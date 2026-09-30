@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import cast
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Client
+{%- if persistence == 'sqlalchemy' %}
+from sqlalchemy.ext.asyncio import AsyncEngine
+{%- endif %}
+
+from {{ package_name }}.entrypoints.http import create_app
+from {{ package_name }}.modules.task.presentation.handlers import CreateTaskHandler
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Client]:
+    monkeypatch.chdir(tmp_path)
+
+{%- if persistence == 'sqlalchemy' %}
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__URL", "sqlite+aiosqlite:///./http.db")
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__CREATE_SCHEMA", "true")
+{%- endif %}
+    with TestClient(create_app()) as client:
+        yield client
+
+
+def test_page_assets_and_api_documentation(client: Client) -> None:
+    assert client.get("/").status_code == 200
+    assert 'id="tasks"' in client.get("/").text
+    for asset in ("app.js", "style.css"):
+        assert client.get(f"/static/{asset}").status_code == 200
+    assert client.get("/api/hello").json() == {"message": "Hello, world!"}
+    assert client.get("/docs").status_code == 200
+    schema = client.get("/openapi.json").json()
+    assert "/api/tasks" in schema["paths"]
+    assert set(schema["paths"]["/api/tasks"]["post"]["responses"]) >= {"201", "409", "422"}
+
+
+def test_task_creation_and_conflicts(client: Client) -> None:
+    payload = {"workspace_id": "demo", "title": "  Review   design "}
+    created = client.post("/api/tasks", json=payload)
+    assert created.status_code == 201
+    body = created.json()
+    assert body["status"] == "created"
+    UUID(body["request_id"])
+    UUID(body["task"]["id"])
+    assert body["task"]["title"] == "Review design"
+    conflict = client.post("/api/tasks", json={**payload, "title": "review design"})
+    assert conflict.status_code == 409
+    assert conflict.json()["status"] == "conflict"
+    assert conflict.json()["request_id"] != body["request_id"]
+    assert client.post("/api/tasks", json={**payload, "workspace_id": "other"}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"workspace_id": "demo", "title": "   "},
+        {"workspace_id": "demo", "title": "x" * 101},
+        {"workspace_id": "demo"},
+        {"workspace_id": 1, "title": "Title"},
+        {"workspace_id": "", "title": "Title"},
+        {"workspace_id": "demo", "title": "Title", "extra": True},
+    ],
+)
+def test_invalid_tasks(client: Client, payload: dict[str, object]) -> None:
+    assert client.post("/api/tasks", json=payload).status_code == 422
+
+
+def test_malformed_json(client: Client) -> None:
+    assert (
+        client.post(
+            "/api/tasks", content="{", headers={"Content-Type": "application/json"}
+        ).status_code
+        == 422
+    )
+
+
+def test_unexpected_failure_hides_details(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+{%- if persistence == 'sqlalchemy' %}
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__URL", "sqlite+aiosqlite:///./failure.db")
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__CREATE_SCHEMA", "true")
+{%- endif %}
+
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("private storage detail")
+
+    monkeypatch.setattr(CreateTaskHandler, "handle", fail)
+    with TestClient(create_app(), raise_server_exceptions=False) as transport:
+        client = cast(Client, transport)
+        response = client.post("/api/tasks", json={"workspace_id": "demo", "title": "Title"})
+        assert response.status_code == 500
+        assert "private storage detail" not in response.text
+{%- if persistence == 'sqlalchemy' %}
+
+
+def test_shutdown_disposes_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__URL", "sqlite+aiosqlite:///./shutdown.db")
+    monkeypatch.setenv("{{ package_name | upper }}_DATABASE__CREATE_SCHEMA", "true")
+    disposed: list[AsyncEngine] = []
+    original = AsyncEngine.dispose
+
+    async def dispose(engine: AsyncEngine, close: bool = True) -> None:
+        disposed.append(engine)
+        await original(engine, close=close)
+
+    monkeypatch.setattr(AsyncEngine, "dispose", dispose)
+    with TestClient(create_app()) as transport:
+        client = cast(Client, transport)
+        response = client.post("/api/tasks", json={"workspace_id": "demo", "title": "Title"})
+        assert response.status_code == 201
+        assert not disposed
+    assert len(disposed) == 1
+{%- endif %}

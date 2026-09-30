@@ -26,7 +26,10 @@ _message_after_copy: |
     cd {{ _copier_conf.dst_path }}
     task setup
     task check
-
+  {% if interface == "http" %}
+    cp .env.example .env
+    task http
+  {% endif %}
   Read AGENTS.md and docs/architecture.md, then start with
   src/{{ package_name }}/bootstrap.py and the CreateTask use case.
 _message_after_update: |
@@ -73,4 +76,12 @@ persistence:
   choices:
     - none
     - sqlalchemy
+  default: none
+
+interface:
+  type: str
+  help: Application interface (http adds FastAPI and a static demo page)
+  choices:
+    - none
+    - http
   default: none

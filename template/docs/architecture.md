@@ -76,3 +76,19 @@ The default URL uses aiosqlite so tests need no external service. `{{ package_na
 Do not add generic `utils`, `helpers`, `managers`, `common`, base services, universal exceptions, or speculative lifecycle wrappers. Every Shared component must have a responsibility-revealing name, must not depend on a business module or its Infrastructure Adapter, and must be documented with the reason it cannot belong to an existing module. The empty package establishes the controlled boundary; it does not justify adding abstractions before a real requirement exists.
 
 Domain stays synchronous. ContextVar values are reset with their tokens in `finally`. CreateTask's repository is process-scoped and owned by Bootstrap. That use case is one atomic call and leaves no connection or session for its caller to close, so Bootstrap does not wrap it in AsyncExitStack or TaskGroup. TaskGroup children acquire distinct database sessions and preserve cancellation propagation. Use AsyncExitStack only when managing real resources that require coordinated cleanup. Place it at the scope that owns those resources. Bootstrap coordinates application-lifetime resources.
+
+{% if interface == 'http' %}
+
+## HTTP entrypoint boundary
+
+The optional `entrypoints` area sits above Bootstrap and business modules. Its
+FastAPI application factory explicitly registers Task's Presentation router and
+serves package-owned static assets. Lifespan calls Bootstrap once to create the
+business application, injects its existing CreateTaskHandler through a typed
+getter, and releases the application on shutdown. SQLAlchemy engines remain owned
+by Bootstrap. Task routes never import Bootstrap or Infrastructure. No business
+composition is duplicated in the entrypoint, and no automatic module discovery
+or generic controller framework is used. Domain and Application cannot depend on
+FastAPI or Uvicorn. The Hello World route has no business responsibility and stays
+in the entrypoint. Presentation schemas and handlers remain usable without HTTP.
+{% endif %}

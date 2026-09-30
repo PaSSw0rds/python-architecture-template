@@ -75,3 +75,16 @@ The `persistence` Copier question selects `none` (default, in-memory adapter) or
 ## Template boundary
 
 `template/` is the Copier source. Files outside it document and test the template itself. Rendered projects are standalone and contain no runtime dependency on the template repository.
+
+## HTTP entrypoint boundary
+
+The optional `entrypoints` area sits above Bootstrap and business modules. Its
+FastAPI application factory explicitly registers Task's Presentation router and
+serves package-owned static assets. Lifespan calls Bootstrap once to create the
+business application, injects its existing CreateTaskHandler through a typed
+getter, and releases the application on shutdown. SQLAlchemy engines remain owned
+by Bootstrap. Task routes never import Bootstrap or Infrastructure. No business
+composition is duplicated in the entrypoint, and no automatic module discovery
+or generic controller framework is used. Domain and Application cannot depend on
+FastAPI or Uvicorn. The Hello World route has no business responsibility and stays
+in the entrypoint. Presentation schemas and handlers remain usable without HTTP.

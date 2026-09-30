@@ -51,3 +51,34 @@ Run `task --list` to see the available project commands. Go Task is development
 tooling and is not required by the application at runtime. For troubleshooting,
 `task check` delegates to `uv run python scripts/check.py`, which is the single
 complete quality-check workflow.
+
+{% if interface == 'http' %}
+
+## HTTP interface
+
+Select `interface=http` to generate FastAPI, Uvicorn, a static page, and Task HTTP routes.
+The default `none` generates no HTTP stack. This choice is independent of persistence.
+
+```bash
+cp .env.example .env
+task setup
+task http
+```
+
+Open http://127.0.0.1:8000/ for the demo page and `/docs` for interactive API docs.
+`GET /api/hello` returns a greeting. `POST /api/tasks` accepts
+`{"workspace_id": "demo", "title": "My first task"}` and invokes the existing
+CreateTaskHandler. Results use CreateTaskResponse: created (201), conflict (409),
+or invalid title (422). Structural validation uses FastAPI's standard 422 detail
+array. Each handler response includes a server-generated request ID. Unexpected
+failures return 500 without exposing exception details. `/openapi.json` describes
+the API for tools. The page uses same-origin requests and requires no frontend build.
+
+The in-memory variant loses tasks on restart; SQLAlchemy uses the configured database.
+The SQLAlchemy variant requires database configuration from `.env` or the environment.
+For another address, port, or development reload, run:
+
+```bash
+uv run uvicorn {{ package_name }}.entrypoints.http:create_app --factory --host 0.0.0.0 --port 8080 --reload
+```
+{% endif %}

@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from uuid import uuid4
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+
+from .handlers import CreateTaskHandler
+from .schemas import CreateTaskRequest, CreateTaskResponse
+
+
+def create_router(get_handler: Callable[[], CreateTaskHandler]) -> APIRouter:
+    router = APIRouter(prefix="/api/tasks", tags=["tasks"])
+
+    @router.post(
+        "",
+        status_code=201,
+        response_model=CreateTaskResponse,
+        responses={
+            409: {"model": CreateTaskResponse, "description": "Title already exists"},
+            422: {
+                "description": "Invalid request structure or task title",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "anyOf": [
+                                {"$ref": "#/components/schemas/CreateTaskResponse"},
+                                {
+                                    "type": "object",
+                                    "required": ["detail"],
+                                    "properties": {
+                                        "detail": {"type": "array", "items": {"type": "object"}}
+                                    },
+                                },
+                            ]
+                        }
+                    }
+                },
+            },
+        },
+    )
+    async def create_task(payload: CreateTaskRequest) -> JSONResponse:
+        result = await get_handler().handle(payload.model_dump(), str(uuid4()))
+        codes = {"created": 201, "conflict": 409, "invalid": 422}
+        return JSONResponse(
+            status_code=codes[result.status], content=result.model_dump(mode="json")
+        )
+
+    return router
