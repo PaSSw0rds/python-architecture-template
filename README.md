@@ -36,8 +36,8 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current candidate template version: 1.4.1. After CI succeeds on `main`, the release workflow
-creates the matching immutable `v1.4.1` tag if it does not already exist. `v1.0.0`
+Current template version: 1.5.0. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.5.0` tag if it does not already exist. `v1.0.0`
 is the first supported release baseline; pre-release `v0.x` history is not an
 update source. Projects generated from `v1.0.x` update without a migration: the
 `persistence` answer defaults to `none`. Projects generated from `v1.1.0` keep
@@ -84,3 +84,9 @@ Candidate 1.4.1 waits for SQLAlchemy Session cleanup before propagating cancella
 including repeated cancellation during cleanup. Integration failures now include
 the complete generated-command output. The failed 1.4.0 CI run and subsequent
 validation are recorded in [the verification report](docs/verification-report.md).
+
+
+Version 1.5.0 adds a unified `bootstrap.main()` entry point and optional Docker
+packaging for HTTP projects (`docker=true`). Template source uses explicit
+`.jinja` suffixes; generated projects retain ordinary filenames. Upgrades from
+v1.4.1 preserve business customizations and can enable Docker during update.
