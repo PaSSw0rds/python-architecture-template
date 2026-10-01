@@ -99,6 +99,7 @@ def copy_project(
     ref: str = TEST_BASE_REF,
     persistence: str | None = None,
     interface: str | None = None,
+    docker: bool | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert COPIER is not None
     data = ["-d", "project_name=Fleet Planner", "-d", "package_name=fleet_core"]
@@ -106,6 +107,8 @@ def copy_project(
         data += ["-d", f"interface={interface}"]
     if persistence is not None:
         data += ["-d", f"persistence={persistence}"]
+    if docker is not None:
+        data += ["-d", f"docker={str(docker).lower()}"]
     return run(
         COPIER,
         "copy",
@@ -375,10 +378,10 @@ def test_strict_undefined_rejects_missing_template_variable(tmp_path: Path) -> N
     template = tmp_path / "template-repository"
     project = tmp_path / "undefined-project"
     make_template_repository(template)
-    (template / "template/undefined.txt").write_text(
+    (template / "template/undefined.txt.jinja").write_text(
         "{{ missing_template_value }}\n", encoding="utf-8"
     )
-    git(template, "add", "template/undefined.txt")
+    git(template, "add", "template/undefined.txt.jinja")
     git(template, "commit", "-m", "add undefined template variable")
     git(template, "tag", "--no-sign", "v1.1.0")
 
@@ -817,12 +820,12 @@ def test_copier_update_preserves_business_changes_and_passes_checks(
     git(project, "add", str(models.relative_to(project)))
     git(project, "commit", "-m", "business customization")
 
-    architecture = template / "template/docs/architecture.md"
+    architecture = template / "template/docs/architecture.md.jinja"
     architecture.write_text(
         architecture.read_text(encoding="utf-8") + "\nTemplate release: v2\n",
         encoding="utf-8",
     )
-    git(template, "add", "template/docs/architecture.md")
+    git(template, "add", "template/docs/architecture.md.jinja")
     git(template, "commit", "-m", "template v2")
     git(template, "tag", "--no-sign", TEST_NEXT_REF)
 
@@ -958,6 +961,9 @@ def test_non_http_project_has_no_web_stack(generated_project: Path) -> None:
     assert not any(name.startswith(("fastapi", "uvicorn")) for name in dependencies)
     tasks = yaml.safe_load((generated_project / "Taskfile.yml").read_text())["tasks"]
     assert "http" not in tasks
+    assert "docker-build" not in tasks
+    assert not (generated_project / "Dockerfile").exists()
+    assert not (generated_project / ".dockerignore").exists()
 
 
 @pytest.mark.parametrize(
@@ -1215,3 +1221,86 @@ def test_http_wheel_serves_assets_and_business_api(
             server.terminate()
             server.wait(timeout=10)
     assert "Application shutdown complete" in log.read_text()
+
+
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+@pytest.mark.parametrize("interface", ["none", "http"])
+def test_suffix_migration_from_v1_4_1_preserves_customization(
+    tmp_path: Path, persistence: str, interface: str
+) -> None:
+    import tarfile
+
+    assert COPIER is not None and TASK is not None
+    template = tmp_path / "template-repository"
+    template.mkdir()
+    archive = tmp_path / "release.tar"
+    run(
+        "git", "archive", "--format=tar", f"--output={archive}",
+        "v1.4.1", "copier.yml", "template", "migrations", cwd=ROOT,
+    )
+    with tarfile.open(archive) as source:
+        source.extractall(template, filter="data")
+    git(template, "init")
+    configure_git(template)
+    git(template, "add", "copier.yml", "template", "migrations")
+    git(template, "commit", "-m", "immutable v1.4.1 source")
+    git(template, "tag", "--no-sign", "v1.4.1")
+    project = tmp_path / "business"
+    copy_project(template, project, ref="v1.4.1", persistence=persistence, interface=interface)
+    commit_generated_project(project, "generated baseline")
+    config = project / "src/fleet_core/modules/task/config.py"
+    note = "\n\n# Business-owned configuration customization\n"
+    config.write_text(config.read_text() + note)
+    commit_generated_project(project, "business customization")
+
+    shutil.rmtree(template / "template")
+    shutil.rmtree(template / "migrations")
+    copy_template_tree(template / "template")
+    shutil.copy2(ROOT / "copier.yml", template / "copier.yml")
+    shutil.copytree(ROOT / "migrations", template / "migrations")
+    git(template, "add", "copier.yml", "template", "migrations")
+    git(template, "commit", "-m", "explicit Jinja suffix candidate")
+    git(template, "tag", "--no-sign", "v1.4.2")
+    run(
+        COPIER, "update", "--trust", "--defaults", "--vcs-ref", "v1.4.2",
+        *(["-d", "docker=true"] if interface == "http" else []),
+        str(project), cwd=tmp_path, env=git_identity_env(),
+    )
+    assert_no_update_conflicts(project)
+    assert note.strip() in config.read_text()
+    assert (project / "Dockerfile").exists() == (interface == "http")
+    assert (project / ".dockerignore").exists() == (interface == "http")
+    assert copier_answers(project)["_commit"] == "v1.4.2"
+    assert resolved_template_source(project).samefile(template)
+    assert not list(project.rglob("*.jinja"))
+    run(TASK, "setup", cwd=project)
+    run(TASK, "check", cwd=project)
+
+
+
+@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
+def test_docker_http_project_passes_checks(tmp_path: Path, persistence: str) -> None:
+    assert TASK is not None
+    template = tmp_path / "template-repository"
+    project = tmp_path / "project"
+    make_template_repository(template)
+    copy_project(template, project, persistence=persistence, interface="http", docker=True)
+    assert copier_answers(project)["docker"] is True
+    assert (project / "Dockerfile").is_file()
+    assert (project / ".dockerignore").is_file()
+    assert not list(project.rglob("*.jinja"))
+    run(TASK, "setup", cwd=project)
+    run(TASK, "check", cwd=project)
+
+
+def test_docker_requires_http(tmp_path: Path) -> None:
+    template = tmp_path / "template-repository"
+    make_template_repository(template)
+    assert COPIER is not None
+    completed = run(
+        COPIER, "copy", "--trust", "--defaults", "--vcs-ref", TEST_BASE_REF,
+        "-d", "interface=none", "-d", "docker=true", str(template),
+        str(tmp_path / "project"), cwd=tmp_path, check=False,
+    )
+    assert completed.returncode != 0
+    assert "Docker packaging requires interface=http" in completed.stderr

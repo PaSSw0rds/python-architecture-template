@@ -21,13 +21,24 @@ root; generated `AGENTS.md` contains only business-development rules.
 - **When** conditionally asks a question. Use it only when the answer is genuinely
   irrelevant in the other branch, and provide deterministic defaults where needed.
 
+## Template file suffix
+
+`_templates_suffix: ".jinja"` renders file contents only when the source file has
+that suffix, then removes it from the generated filename. Use `bootstrap.py.jinja`
+for Python templates and the corresponding suffix for templated documentation,
+configuration, and tests. Static files keep their original names and are copied
+without rendering. Keep the `.jinja` suffix outside conditional filename blocks.
+Generated Python files remain ordinary `.py` files; run Python checks and unit
+tests against generated projects rather than template source. Configure the IDE
+to associate `*.jinja` with Jinja templates.
+
 ## Optional features
 
 `persistence` (`none` | `sqlalchemy`, default `none`) is the first optional
 feature. Keep optional behavior on native mechanisms:
 
 - **Conditional files** use a Jinja expression as the whole file name, for example
-  `{% if persistence == 'sqlalchemy' %}orm.py{% endif %}`.
+  `{% if persistence == 'sqlalchemy' %}orm.py{% endif %}.jinja` for a rendered file.
   Copier skips any path whose rendered part is empty.
 - **Conditional content** (dependencies, import contracts, Bootstrap wiring) uses
   `{%- if persistence == 'sqlalchemy' %}` blocks. Check both
@@ -119,3 +130,11 @@ conflicts remain governed by Copier's normal merge and check policy.
 Include `migrations/` in disposable working-tree source repositories and release
 archives. Test old projects after running their complete checks as well as fresh
 copies, so generated caches do not falsely trigger upgrade review.
+
+
+## Docker option
+
+`docker` is a native boolean question, shown only for `interface=http`, defaulting
+to false. A validator rejects enabling it without HTTP. Conditional filenames
+produce Dockerfile and .dockerignore; no hook is needed. The image invokes
+Bootstrap with `--host 0.0.0.0`, keeping local startup on loopback by default.

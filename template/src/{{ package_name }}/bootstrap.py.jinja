@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+{% if interface == 'http' -%}
+import argparse
+{% endif -%}
 import logging
 {%- if persistence == 'sqlalchemy' or interface == 'http' %}
 from collections.abc import AsyncGenerator
@@ -11,6 +14,7 @@ from typing import Self
 {%- endif %}
 
 {% if interface == 'http' -%}
+import uvicorn
 from fastapi import FastAPI
 {% endif -%}
 {% if persistence == 'sqlalchemy' -%}
@@ -176,3 +180,25 @@ def create_http_app() -> FastAPI:
 
     return create_app(lifespan, get_use_case)
 {%- endif %}
+
+
+def main() -> None:
+    """Run the selected interface; extend this entry point for business behavior."""
+{%- if interface == 'http' %}
+    parser = argparse.ArgumentParser(description="Run the HTTP service")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    uvicorn.run(
+        "{{ package_name }}.bootstrap:create_http_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+    )
+{%- else %}
+    pass
+{%- endif %}
+
+
+if __name__ == "__main__":
+    main()

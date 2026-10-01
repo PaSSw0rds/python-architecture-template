@@ -1,6 +1,6 @@
 _subdirectory: template
 _answers_file: .copier-answers.yml
-_templates_suffix: ""
+_templates_suffix: ".jinja"
 _exclude:
   - copier.yml
   - copier.yaml
@@ -89,3 +89,14 @@ interface:
     - none
     - http
   default: none
+
+
+docker:
+  type: bool
+  help: Generate Docker packaging for the HTTP service
+  default: false
+  when: "{{ interface == 'http' }}"
+  validator: >-
+    {% if docker and interface != 'http' %}
+    Docker packaging requires interface=http.
+    {% endif %}

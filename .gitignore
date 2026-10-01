@@ -73,6 +73,7 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+!template/.env.example.jinja
 !.env.template
 *.local
 secrets/

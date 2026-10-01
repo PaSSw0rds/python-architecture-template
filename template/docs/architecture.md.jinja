@@ -114,3 +114,14 @@ Bootstrap owns composition, environment settings and engine shutdown. The HTTP
 factory is `bootstrap:create_http_app`; there is no top-level `entrypoints` area.
 URL paths, JSON shape, 201/409/422 responses and page interactions are preserved.
 {% endif %}
+
+
+## Process entry point
+
+Every variant exposes `bootstrap.main()` and can run with
+`python -m <package_name>.bootstrap` in its installed environment. The non-HTTP
+variant has an intentional `pass` placeholder and exits without loading settings
+or opening resources. The HTTP variant starts Uvicorn using the import string for
+`bootstrap:create_http_app`. Module imports never start the server; the
+`__main__` guard owns process startup. Composition and resource lifetime remain
+in the existing application factories and lifespan.

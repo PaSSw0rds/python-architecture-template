@@ -35,6 +35,21 @@ task check
 - `settings.py`: global, application-wide settings.
 - `bootstrap.py`: the sole composition root and the only settings loader.
 
+## Application entry point
+
+After `task setup`, run `task run` or invoke the installed Python environment directly:
+
+```bash
+.venv/bin/python -m {{ package_name }}.bootstrap
+```
+
+`bootstrap.main()` is the process entry point. Importing Bootstrap does not start
+any process. With `interface=none`, `main()` contains `pass` and exits successfully
+without loading settings or opening resources; extend it with your business behavior.
+With `interface=http`, it starts Uvicorn on `127.0.0.1:8000` using the application
+factory. Runtime startup does not require uv or Go Task when the environment is
+already installed. On Windows, use `.venv\Scripts\python.exe` instead.
+
 ## Configuration
 
 Settings load from `{{ package_name | upper }}_*` environment variables and an optional `.env` file. Copy `.env.example` to `.env` for local development; never commit `.env`. Global settings are flat (`{{ package_name | upper }}_ENVIRONMENT`), module settings are nested (`{{ package_name | upper }}_TASK__LOG_LEVEL`). Bootstrap resolves every module-over-global precedence rule explicitly.
@@ -76,10 +91,16 @@ the API for tools. The page uses same-origin requests and requires no frontend b
 
 The in-memory variant loses tasks on restart; SQLAlchemy uses the configured database.
 The SQLAlchemy variant requires database configuration from `.env` or the environment.
-For another address, port, or development reload, run:
+For another address or port, use the same Bootstrap entry point:
 
 ```bash
-uv run uvicorn {{ package_name }}.bootstrap:create_http_app --factory --host 0.0.0.0 --port 8080 --reload
+.venv/bin/python -m {{ package_name }}.bootstrap --host 0.0.0.0 --port 8080
+```
+
+For development reload, you can also invoke Uvicorn directly:
+
+```bash
+.venv/bin/uvicorn {{ package_name }}.bootstrap:create_http_app --factory --host 0.0.0.0 --port 8080 --reload
 ```
 {% endif %}
 
@@ -119,3 +140,33 @@ On upgrading from v1.3.0, customized retired Presentation or entrypoint files ar
 preserved under `.template-upgrade-review/`. `task check` blocks until you port the
 changes into their new owners and remove reviewed backup files. Ordinary Copier
 conflicts must also be resolved. Provenance remains in `.copier-answers.yml`.
+
+{% if docker %}
+## Docker packaging
+
+Build and run the HTTP service:
+
+```bash
+task docker-build
+docker run --rm -p 8000:8000 {{ package_name | replace('_', '-') }}:local
+```
+
+The image installs locked production dependencies during its multi-stage build.
+Its non-root runtime starts `bootstrap.main()` directly with Python, listens on
+`0.0.0.0:8000`, and contains no uv or development tools. The build context includes
+only packaging metadata and application source; local `.env` files stay outside.
+Inject configuration at runtime with `--env-file` or `-e`.
+{% if persistence == 'sqlalchemy' %}
+
+For local SQLite development, persist data with a volume:
+
+```bash
+docker run --rm -p 8000:8000 -v {{ package_name }}-data:/data \
+  -e {{ package_name | upper }}_DATABASE__URL=sqlite+aiosqlite:////data/tasks.db \
+  -e {{ package_name | upper }}_DATABASE__CREATE_SCHEMA=true \
+  {{ package_name | replace('_', '-') }}:local
+```
+
+Production schemas must be managed with migrations; leave `CREATE_SCHEMA=false`.
+{% endif %}
+{% endif %}

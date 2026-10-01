@@ -32,9 +32,21 @@ tasks:
     cmds:
       - uv run python scripts/check.py
 
+  run:
+    desc: Run the application entry point
+    cmds:
+      - .venv/bin/python -m {{ package_name }}.bootstrap
+
 {% if interface == 'http' %}
   http:
     desc: Start the HTTP Web service
     cmds:
-      - uv run uvicorn {{ package_name }}.bootstrap:create_http_app --factory --host 127.0.0.1 --port 8000
+      - task: run
+{% endif %}
+
+{% if docker %}
+  docker-build:
+    desc: Build the HTTP runtime image
+    cmds:
+      - docker build -t {{ package_name | replace('_', '-') }}:local .
 {% endif %}

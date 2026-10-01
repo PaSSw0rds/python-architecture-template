@@ -49,7 +49,7 @@ Add a Copier question with `choices` and a deterministic default, then gate file
 
 Update the architecture document and ADR first. Modify the root, business-module, and module-internal exhaustive contracts plus any forbidden contracts. Keep positive generated-project checks and negative tests for cross-layer, cross-module, Shared-to-business, undeclared business modules, and undeclared top-level imports. A rule change is incomplete unless those tests demonstrate the intended boundaries.
 
-Generated projects add a business module by following `template/docs/architecture.md`. Keep that procedure in the generated architecture document.
+Generated projects add a business module by following `template/docs/architecture.md.jinja`. Keep that procedure in the generated architecture document.
 
 ## Add to Shared
 

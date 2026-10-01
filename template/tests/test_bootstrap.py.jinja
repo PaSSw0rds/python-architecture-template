@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import logging
+import runpy
 from collections.abc import Iterator
 {%- if persistence == 'sqlalchemy' %}
 from pathlib import Path
 {%- endif %}
+from unittest.mock import patch
 
 import pytest
 {%- if persistence == 'sqlalchemy' %}
@@ -128,4 +130,20 @@ def test_bootstrap_applies_global_and_module_log_levels() -> None:
 
     assert logging.getLogger("{{ package_name }}").level == logging.WARNING
     assert logging.getLogger("{{ package_name }}.modules.task").level == logging.DEBUG
+{%- endif %}
+
+
+def test_module_entry_point() -> None:
+{%- if interface == 'http' %}
+    with patch("sys.argv", ["bootstrap"]), patch("uvicorn.run") as run_server:
+        runpy.run_module("{{ package_name }}.bootstrap", run_name="__main__")
+    run_server.assert_called_once_with(
+        "{{ package_name }}.bootstrap:create_http_app",
+        factory=True,
+        host="127.0.0.1",
+        port=8000,
+    )
+{%- else %}
+    with patch("pydantic_settings.BaseSettings.__init__", side_effect=AssertionError):
+        runpy.run_module("{{ package_name }}.bootstrap", run_name="__main__")
 {%- endif %}
