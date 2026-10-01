@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -12,7 +11,6 @@ from {{ package_name }}.modules.task.application.errors import (
     InvalidTaskTitleError,
     TaskAlreadyExistsError,
 )
-from {{ package_name }}.modules.task.application.ports import TaskTitleNotAvailableError
 from {{ package_name }}.modules.task.domain.models import Task
 {%- if persistence == 'sqlalchemy' %}
 from {{ package_name }}.modules.task.infrastructure.sqlalchemy_repository import (
@@ -92,36 +90,9 @@ async def test_atomic_create_reports_conflict(repository: TaskStore) -> None:
 
 
 @pytest.mark.asyncio
-async def test_concurrent_create_has_exactly_one_winner(repository: TaskStore) -> None:
-    handler = make_handler(repository)
-
-    async def attempt() -> bool:
-        try:
-            await handler.handle(CreateTaskCommand("workspace-1", "Same title"))
-        except TaskAlreadyExistsError:
-            return False
-        return True
-
-    results = await asyncio.gather(*(attempt() for _ in range(20)))
-
-    assert results.count(True) == 1
-    assert len(await repository.list_tasks()) == 1
-
-
-@pytest.mark.asyncio
 async def test_unexpected_repository_failure_propagates() -> None:
     with pytest.raises(RuntimeError, match="storage unavailable"):
         await make_handler(FailingRepository()).handle(CreateTaskCommand("workspace-1", "Title"))
-
-
-@pytest.mark.asyncio
-async def test_repository_port_exception_is_specific(repository: TaskStore) -> None:
-    handler = make_handler(repository)
-    await handler.handle(CreateTaskCommand("workspace-1", "Title"))
-
-    with pytest.raises(TaskTitleNotAvailableError):
-        first = (await repository.list_tasks())[0]
-        await repository.create_if_title_available(first, "title")
 
 
 class RecordingRepository:

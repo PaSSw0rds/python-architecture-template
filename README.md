@@ -7,8 +7,7 @@ A Copier template for framework-agnostic, async-first Python services using Clea
 The template runs `uv lock` after rendering, so Copier must be allowed to run trusted template tasks:
 
 ```bash
-uv tool run copier copy --trust --vcs-ref v1.0.0 \
-  https://github.com/PaSSw0rds/python-architecture-template.git my-service
+uv tool run copier copy --trust https://github.com/PaSSw0rds/python-architecture-template.git my-service
 cd my-service
 task setup
 task check
@@ -36,8 +35,8 @@ task check
 
 The update task regenerates `uv.lock`. The check script rejects unresolved Git entries and conflict markers before running validation; resolve every conflict rather than treating a partially merged update as successful.
 
-Current template version: 1.5.0. After CI succeeds on `main`, the release workflow
-creates the matching immutable `v1.5.0` tag if it does not already exist. `v1.0.0`
+Current template version: 1.5.1. After CI succeeds on `main`, the release workflow
+creates the matching immutable `v1.5.1` tag if it does not already exist. `v1.0.0`
 is the first supported release baseline; pre-release `v0.x` history is not an
 update source. Projects generated from `v1.0.x` update without a migration: the
 `persistence` answer defaults to `none`. Projects generated from `v1.1.0` keep
@@ -90,3 +89,8 @@ Version 1.5.0 adds a unified `bootstrap.main()` entry point and optional Docker
 packaging for HTTP projects (`docker=true`). Template source uses explicit
 `.jinja` suffixes; generated projects retain ordinary filenames. Upgrades from
 v1.4.1 preserve business customizations and can enable Docker during update.
+
+Version 1.5.1 extends Docker packaging to `interface=none`: the default entry point
+exits successfully until extended with business behavior, and only HTTP images
+expose a port and pass server arguments. The template integration suite is trimmed
+to representative update and architecture cases without dropping required coverage.

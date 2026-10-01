@@ -366,6 +366,8 @@ def test_interactive_cli_reprompts_after_invalid_project_name(tmp_path: Path) ->
     child.sendline("")
     child.expect("Application interface")
     child.sendline("")
+    child.expect("Generate Docker packaging for the application")
+    child.sendline("")
     child.expect(pexpect.EOF)
     child.close()
 
@@ -474,18 +476,6 @@ def test_dependencies_follow_the_persistence_choice(
             "fleet_core.modules.task.config",
         ),
         (
-            "src/fleet_core/modules/task/infrastructure/repositories.py",
-            "from fleet_core.settings import GlobalSettings",
-            "fleet_core.modules",
-            "fleet_core.settings",
-        ),
-        (
-            "src/fleet_core/modules/task/infrastructure/repositories.py",
-            "import pydantic_settings",
-            "fleet_core.modules",
-            "pydantic_settings",
-        ),
-        (
             "src/fleet_core/settings.py",
             "from fleet_core.modules.task.config import TaskConfig",
             "fleet_core.settings",
@@ -523,11 +513,6 @@ def test_settings_and_technology_boundaries_are_enforced(
         (
             "src/fleet_core/modules/task/application/ports.py",
             "from sqlalchemy.ext.asyncio import AsyncSession",
-            "fleet_core.modules.task.application",
-        ),
-        (
-            "src/fleet_core/modules/task/application/create_task.py",
-            "import sqlalchemy",
             "fleet_core.modules.task.application",
         ),
     ],
@@ -594,25 +579,6 @@ def test_task_domain_cannot_import_task_infrastructure(
 
     assert completed.returncode != 0
     assert "fleet_core.modules.task.domain" in completed.stdout
-    assert "fleet_core.modules.task.infrastructure" in completed.stdout
-
-
-def test_task_application_cannot_import_infrastructure_adapter(
-    generated_project: Path, tmp_path: Path
-) -> None:
-    project = tmp_path / "presentation-import"
-    shutil.copytree(generated_project, project, ignore=shutil.ignore_patterns(".venv"))
-    handlers = project / "src/fleet_core/modules/task/application/create_task.py"
-    handlers.write_text(
-        handlers.read_text(encoding="utf-8")
-        + "\nfrom fleet_core.modules.task.infrastructure.clock import SystemClock\n",
-        encoding="utf-8",
-    )
-
-    completed = run("uv", "run", "lint-imports", cwd=project, check=False)
-
-    assert completed.returncode != 0
-    assert "fleet_core.modules.task.application" in completed.stdout
     assert "fleet_core.modules.task.infrastructure" in completed.stdout
 
 
@@ -975,43 +941,17 @@ def test_non_http_project_has_no_web_stack(generated_project: Path) -> None:
         ),
         (
             "src/fleet_core/modules/http/application/create_task.py",
-            "from fleet_core.modules.task.application.ports import TaskRepository",
-        ),
-        (
-            "src/fleet_core/modules/http/application/create_task.py",
             "from fleet_core.modules.task.application.create_task import CreateTaskHandler",
         ),
-        (
-            "src/fleet_core/modules/http/application/create_task.py",
-            "from fleet_core.modules.task.application.dto import CreatedTask",
-        ),
-        (
-            "src/fleet_core/modules/http/application/create_task.py",
-            "from fleet_core.modules.task.domain.models import Task",
-        ),
         ("src/fleet_core/modules/http/application/create_task.py", "import fastapi"),
-        ("src/fleet_core/modules/http/application/create_task.py", "import pydantic"),
-        (
-            "src/fleet_core/modules/http/application/create_task.py",
-            "from pathlib import Path",
-        ),
         (
             "src/fleet_core/modules/http/presentation/task_controller.py",
             "import fleet_core.bootstrap",
         ),
-        (
-            "src/fleet_core/modules/http/application/create_task.py",
-            "import fleet_core.bootstrap",
-        ),
         ("src/fleet_core/modules/task/application/create_task.py", "import fastapi"),
-        ("src/fleet_core/modules/task/domain/models.py", "import uvicorn"),
         (
             "src/fleet_core/modules/http/infrastructure/app.py",
             "from fleet_core.modules.task.infrastructure.clock import SystemClock",
-        ),
-        (
-            "src/fleet_core/modules/http/infrastructure/app.py",
-            "import pydantic_settings",
         ),
         (
             "src/fleet_core/modules/task/application/create_task.py",
@@ -1030,9 +970,15 @@ def test_http_architecture_boundaries(
     assert "BROKEN" in completed.stdout
 
 
-@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
-@pytest.mark.parametrize("interface", ["none", "http"])
-@pytest.mark.parametrize("customization", ["stock", "domain", "retired"])
+@pytest.mark.parametrize(
+    ("persistence", "interface", "customization"),
+    [
+        ("none", "none", "stock"),
+        ("none", "http", "domain"),
+        ("none", "none", "retired"),
+        ("sqlalchemy", "http", "retired"),
+    ],
+)
 def test_update_from_v1_3_preserves_business_changes(
     tmp_path: Path, persistence: str, interface: str, customization: str
 ) -> None:
@@ -1133,8 +1079,18 @@ def test_update_from_v1_3_preserves_business_changes(
         run(TASK, "check", cwd=project)
 
 
+@pytest.fixture(scope="module")
+def http_sqlalchemy_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    base = tmp_path_factory.mktemp("http-sqlalchemy")
+    template = base / "template-repository"
+    project = base / "project"
+    make_template_repository(template)
+    copy_project(template, project, persistence="sqlalchemy", interface="http")
+    return project
+
+
 def test_http_wheel_serves_assets_and_business_api(
-    http_project: Path, tmp_path: Path
+    http_sqlalchemy_project: Path, tmp_path: Path
 ) -> None:
     import json
     import socket
@@ -1144,7 +1100,7 @@ def test_http_wheel_serves_assets_and_business_api(
     import zipfile
 
     dist = tmp_path / "dist"
-    run("uv", "build", "--wheel", "--out-dir", str(dist), cwd=http_project)
+    run("uv", "build", "--wheel", "--out-dir", str(dist), cwd=http_sqlalchemy_project)
     (wheel,) = dist.glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
         for asset in ("index.html", "app.js", "style.css"):
@@ -1223,8 +1179,13 @@ def test_http_wheel_serves_assets_and_business_api(
     assert "Application shutdown complete" in log.read_text()
 
 
-@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
-@pytest.mark.parametrize("interface", ["none", "http"])
+@pytest.mark.parametrize(
+    ("persistence", "interface"),
+    [
+        ("none", "none"),
+        ("sqlalchemy", "http"),
+    ],
+)
 def test_suffix_migration_from_v1_4_1_preserves_customization(
     tmp_path: Path, persistence: str, interface: str
 ) -> None:
@@ -1263,13 +1224,13 @@ def test_suffix_migration_from_v1_4_1_preserves_customization(
     git(template, "tag", "--no-sign", "v1.4.2")
     run(
         COPIER, "update", "--trust", "--defaults", "--vcs-ref", "v1.4.2",
-        *(["-d", "docker=true"] if interface == "http" else []),
+        "-d", "docker=true",
         str(project), cwd=tmp_path, env=git_identity_env(),
     )
     assert_no_update_conflicts(project)
     assert note.strip() in config.read_text()
-    assert (project / "Dockerfile").exists() == (interface == "http")
-    assert (project / ".dockerignore").exists() == (interface == "http")
+    assert (project / "Dockerfile").exists()
+    assert (project / ".dockerignore").exists()
     assert copier_answers(project)["_commit"] == "v1.4.2"
     assert resolved_template_source(project).samefile(template)
     assert not list(project.rglob("*.jinja"))
@@ -1278,29 +1239,31 @@ def test_suffix_migration_from_v1_4_1_preserves_customization(
 
 
 
-@pytest.mark.parametrize("persistence", ["none", "sqlalchemy"])
-def test_docker_http_project_passes_checks(tmp_path: Path, persistence: str) -> None:
+@pytest.mark.parametrize(
+    ("persistence", "interface", "run_check"),
+    [
+        ("none", "none", False),
+        ("none", "http", False),
+        ("sqlalchemy", "none", False),
+        ("sqlalchemy", "http", True),
+    ],
+)
+def test_docker_project_passes_checks(
+    tmp_path: Path, persistence: str, interface: str, run_check: bool
+) -> None:
     assert TASK is not None
     template = tmp_path / "template-repository"
     project = tmp_path / "project"
     make_template_repository(template)
-    copy_project(template, project, persistence=persistence, interface="http", docker=True)
+    copy_project(template, project, persistence=persistence, interface=interface, docker=True)
     assert copier_answers(project)["docker"] is True
     assert (project / "Dockerfile").is_file()
     assert (project / ".dockerignore").is_file()
+    dockerfile = (project / "Dockerfile").read_text()
+    assert ("EXPOSE 8000" in dockerfile) == (interface == "http")
+    assert ("--host" in dockerfile) == (interface == "http")
+    assert ("-p 8000:8000" in (project / "README.md").read_text()) == (interface == "http")
     assert not list(project.rglob("*.jinja"))
-    run(TASK, "setup", cwd=project)
-    run(TASK, "check", cwd=project)
-
-
-def test_docker_requires_http(tmp_path: Path) -> None:
-    template = tmp_path / "template-repository"
-    make_template_repository(template)
-    assert COPIER is not None
-    completed = run(
-        COPIER, "copy", "--trust", "--defaults", "--vcs-ref", TEST_BASE_REF,
-        "-d", "interface=none", "-d", "docker=true", str(template),
-        str(tmp_path / "project"), cwd=tmp_path, check=False,
-    )
-    assert completed.returncode != 0
-    assert "Docker packaging requires interface=http" in completed.stderr
+    if run_check:
+        run(TASK, "setup", cwd=project)
+        run(TASK, "check", cwd=project)

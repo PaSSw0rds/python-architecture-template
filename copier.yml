@@ -93,10 +93,5 @@ interface:
 
 docker:
   type: bool
-  help: Generate Docker packaging for the HTTP service
+  help: Generate Docker packaging for the application
   default: false
-  when: "{{ interface == 'http' }}"
-  validator: >-
-    {% if docker and interface != 'http' %}
-    Docker packaging requires interface=http.
-    {% endif %}

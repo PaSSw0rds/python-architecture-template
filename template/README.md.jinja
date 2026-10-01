@@ -144,16 +144,24 @@ conflicts must also be resolved. Provenance remains in `.copier-answers.yml`.
 {% if docker %}
 ## Docker packaging
 
-Build and run the HTTP service:
+Build and run the application:
 
 ```bash
 task docker-build
-docker run --rm -p 8000:8000 {{ package_name | replace('_', '-') }}:local
+docker run --rm{% if interface == 'http' %} -p 8000:8000{% endif %} {{ package_name | replace('_', '-') }}:local
 ```
 
 The image installs locked production dependencies during its multi-stage build.
-Its non-root runtime starts `bootstrap.main()` directly with Python, listens on
-`0.0.0.0:8000`, and contains no uv or development tools. The build context includes
+Its non-root runtime starts `bootstrap.main()` directly with Python and contains
+no uv or development tools.
+{% if interface == 'http' %}
+The HTTP service listens on `0.0.0.0:8000`.
+{% else %}
+The default entry point does nothing and exits successfully; extend
+`bootstrap.main()` with your application's process behavior.
+{% endif %}
+
+The build context includes
 only packaging metadata and application source; local `.env` files stay outside.
 Inject configuration at runtime with `--env-file` or `-e`.
 {% if persistence == 'sqlalchemy' %}
@@ -161,7 +169,7 @@ Inject configuration at runtime with `--env-file` or `-e`.
 For local SQLite development, persist data with a volume:
 
 ```bash
-docker run --rm -p 8000:8000 -v {{ package_name }}-data:/data \
+docker run --rm{% if interface == 'http' %} -p 8000:8000{% endif %} -v {{ package_name }}-data:/data \
   -e {{ package_name | upper }}_DATABASE__URL=sqlite+aiosqlite:////data/tasks.db \
   -e {{ package_name | upper }}_DATABASE__CREATE_SCHEMA=true \
   {{ package_name | replace('_', '-') }}:local

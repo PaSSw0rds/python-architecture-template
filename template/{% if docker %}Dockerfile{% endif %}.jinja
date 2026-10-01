@@ -15,5 +15,9 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
+{% if interface == 'http' %}
 EXPOSE 8000
 CMD ["python", "-m", "{{ package_name }}.bootstrap", "--host", "0.0.0.0", "--port", "8000"]
+{% else %}
+CMD ["python", "-m", "{{ package_name }}.bootstrap"]
+{% endif %}
